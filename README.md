@@ -46,7 +46,29 @@ keytool -genkeypair -keystore android/keystore/flashboard-debug.jks -storepass "
 - `bloc.json` : `{"format": 1, "width": 2048, "height": 1536, "holds": [{"role": "START", "points": [x0, y0, x1, y1, …]}]}`.
 - L'application écrit toujours une photo d'au plus 2048 px de côté. À l'ouverture, une photo plus grande (jusqu'à 16 384 px) est réduite à cette taille, et les contours avec elle.
 
-Les rôles sont `START`, `HAND`, `FOOT` et `FINISH` ; les points sont les sommets du contour en pixels de la photo (une décimale), au moins trois par prise. Les clés inconnues sont ignorées, pour pouvoir ajouter plus tard `name`, `grade` ou `rules` ; un `format` plus récent que celui que l'application connaît est refusé avec un message. Les prises rouvertes n'ont plus leurs masques : « Autre contour » n'est pas proposé pour elles.
+Les rôles sont `START`, `HAND`, `FOOT` et `FINISH` ; les points sont les sommets du contour en pixels de la photo (une décimale), au moins trois par prise. Les clés inconnues sont ignorées ; un `format` plus récent que celui que l'application connaît est refusé avec un message. Les prises rouvertes n'ont plus leurs masques : « Autre contour » n'est pas proposé pour elles.
+
+Le bloc peut aussi porter, tous facultatifs et ignorés par un lecteur plus ancien :
+
+```json
+{
+  "name": "Banane flambée",
+  "grade": {"system": "COLOR", "value": "bleu-3"},
+  "rules": ["SIT_START", "NO_MATCH"],
+  "note": "Volumes interdits",
+  "stickers": [
+    {"kind": "name",  "x": 0.261, "y": 0.067, "scale": 1, "rotation": 0},
+    {"kind": "grade", "x": 0.178, "y": 0.170, "scale": 1.2, "rotation": -8},
+    {"kind": "rule", "rule": "SIT_START", "x": 0.800, "y": 0.949, "scale": 1, "rotation": 0},
+    {"kind": "rule", "rule": "NO_MATCH", "x": 0.787, "y": 0.866, "scale": 1, "rotation": 0, "compact": true},
+    {"kind": "note", "x": 0.700, "y": 0.783, "scale": 1, "rotation": 0}
+  ]
+}
+```
+
+- `grade.system` : `COLOR` (Arkose : `jaune`, `vert`, `bleu`, `rouge`, `noir`, `violet`, avec un niveau facultatif de 1 à 5, `"bleu"` ou `"bleu-3"`), `FONT` (`"3"` à `"9A"`, en majuscules ; les minuscules d'un ancien fichier sont acceptées) ou `V` (`"V0"` à `"V17"`).
+- `rules` : `FEET_OPEN`, `NO_FOOT`, `NO_MATCH`, `SIT_START`, `LOOP`, `UP_DOWN`, `NO_ARETE`. Pieds libres et `NO_FOOT` s'excluent ; une clé inconnue est ignorée.
+- `stickers` : où chaque information est montrée sur la photo (et sur l'image exportée). Une information sans entrée n'est pas affichée ; un autocollant dont l'information manque est ignoré. `kind` : `name`, `grade`, `rule` (avec `rule`) ou `note`, au plus un par information. `x`, `y` : le centre, en fraction de la largeur et de la hauteur de la photo (0 à 1). `scale` : 1 est la taille de référence, où 1 dp d'autocollant vaut `min(largeur, hauteur) / 380` pixels de photo ; bornée de 0,6 à 2,4. `rotation` : en degrés, de −180 à 180. `compact` : la règle est réduite à son icône. Une entrée inconnue ou mal formée est ignorée sans rendre le fichier invalide ; les valeurs hors bornes sont ramenées dedans.
 
 On l'ouvre depuis l'accueil (« Ouvrir un bloc (.fb) ») ou en touchant le fichier dans un gestionnaire de fichiers ou une messagerie. Le fichier est validé sur son contenu, pas sur son nom. Le code est dans `BlocFile.kt`.
 

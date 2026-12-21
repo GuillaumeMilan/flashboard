@@ -128,7 +128,7 @@ class BlocFileTest {
 
     @Test
     fun metaRoundTrip() {
-        val meta = BlocMeta("Le \"toit\" \\ d'Élo\n🙂", Grade(GradeSystem.FONT, "6b+"), setOf(Rule.NO_FOOT, Rule.LOOP), "départ assis\ttalon")
+        val meta = BlocMeta("Le \"toit\" \\ d'Élo\n🙂", Grade(GradeSystem.FONT, "6B+"), setOf(Rule.NO_FOOT, Rule.LOOP), "départ assis\ttalon")
         val out = ByteArrayOutputStream()
         BlocFile.write(out, photo, 640, 480, listOf(BlocFile.Entry(Role.START, square)), meta)
         val m = read(out.toByteArray()).meta
@@ -148,6 +148,96 @@ class BlocFileTest {
         assertEquals(setOf(Rule.NO_FOOT), m.rules)
         assertEquals("ok", m.note)
         assertEquals(Grade(GradeSystem.COLOR, "bleu-3"), read(withJson("""$base,"grade":{"system":"COLOR","value":"bleu-3"}}""")).meta.grade)
+    }
+
+    @Test
+    fun gradesAreNormalized() {
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        fun grade(system: String, value: String) = read(withJson("""$base,"grade":{"system":"$system","value":"$value"}}""")).meta.grade
+        assertEquals(Grade(GradeSystem.FONT, "6B+"), grade("FONT", "6b+"))
+        assertEquals(Grade(GradeSystem.FONT, "6B+"), grade("FONT", "6B+"))
+        assertEquals(Grade(GradeSystem.V, "V4"), grade("V", "v4"))
+        assertEquals(null, grade("FONT", "V4"))
+    }
+
+    @Test
+    fun colorWithoutLevel() {
+        val bleu = Grade(GradeSystem.COLOR, "bleu")
+        assertEquals("Bleu", bleu.display)
+        assertEquals(null, bleu.level)
+        assertEquals("Bleu 3", Grade(GradeSystem.COLOR, "bleu-3").display)
+        assertEquals(3, Grade(GradeSystem.COLOR, "bleu-3").level)
+        assertEquals("6B+", Grade(GradeSystem.FONT, "6B+").display)
+        val out = ByteArrayOutputStream()
+        BlocFile.write(out, photo, 640, 480, emptyList(), BlocMeta(grade = bleu))
+        assertEquals(bleu, read(out.toByteArray()).meta.grade)
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        assertEquals(null, read(withJson("""$base,"grade":{"system":"COLOR","value":"bleu-6"}}""")).meta.grade)
+        assertEquals(null, read(withJson("""$base,"grade":{"system":"COLOR","value":"orange"}}""")).meta.grade)
+    }
+
+    @Test
+    fun rulesAreFilteredAndExclusive() {
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        // « FEET_FOLLOW » (ancienne règle) est inconnue ; pieds libres et sans pied ne se posent pas ensemble.
+        val m = read(withJson("""$base,"rules":["FEET_FOLLOW","NO_FOOT","FEET_OPEN","UP_DOWN"]}""")).meta
+        assertEquals(setOf(Rule.NO_FOOT, Rule.UP_DOWN), m.rules)
+        assertEquals(setOf(Rule.FEET_OPEN), BlocMeta(rules = setOf(Rule.NO_FOOT)).withRule(Rule.FEET_OPEN).rules)
+    }
+
+    @Test
+    fun stickersRoundTrip() {
+        val stickers = listOf(
+            Sticker(StickerKind.Name, 0.261f, 0.067f),
+            Sticker(StickerKind.Grade, 0.178f, 0.17f, 1.5f, -12.5f),
+            Sticker(StickerKind.OfRule(Rule.SIT_START), 0.8f, 0.949f),
+            Sticker(StickerKind.OfRule(Rule.NO_MATCH), 0.787f, 0.866f, compact = true),
+            Sticker(StickerKind.Note, 0.7f, 0.783f, 0.8f, 90f),
+        )
+        val out = ByteArrayOutputStream()
+        BlocFile.write(out, photo, 640, 480, emptyList(), BlocMeta(), stickers)
+        val back = read(out.toByteArray()).stickers
+        assertEquals(stickers.size, back.size)
+        for ((a, b) in stickers.zip(back)) {
+            assertEquals(a.kind, b.kind)
+            assertEquals(a.x, b.x, 0.0001f)
+            assertEquals(a.y, b.y, 0.0001f)
+            assertEquals(a.scale, b.scale, 0.001f)
+            assertEquals(a.rotation, b.rotation, 0.05f)
+            assertEquals(a.compact, b.compact)
+        }
+    }
+
+    @Test
+    fun stickersAreOptionalAndTolerant() {
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        assertTrue(read(withJson("$base}")).stickers.isEmpty())
+        assertTrue(read(withJson("""$base,"stickers":"non"}""")).stickers.isEmpty())
+        val s = read(withJson(
+            """$base,"stickers":[
+                {"kind":"name","x":2,"y":-1,"scale":9,"rotation":450},
+                {"kind":"name","x":0.5,"y":0.5},
+                {"kind":"hologramme","x":0.5,"y":0.5},
+                {"kind":"rule","rule":"VOLER","x":0.5,"y":0.5},
+                {"kind":"rule","x":0.5,"y":0.5},
+                {"kind":"grade","x":"a","y":0.5},
+                {"kind":"grade","y":0.5},
+                12, null,
+                {"kind":"rule","rule":"LOOP","x":0.4,"y":0.6,"scale":0.1,"compact":true},
+                {"kind":"note","x":0.3,"y":0.3,"compact":true}
+            ]}""",
+        )).stickers
+        assertEquals(3, s.size)
+        assertEquals(StickerKind.Name, s[0].kind)
+        assertEquals(1f, s[0].x, 0f)
+        assertEquals(0f, s[0].y, 0f)
+        assertEquals(Sticker.MAX_SCALE, s[0].scale, 0f)
+        assertEquals(90f, s[0].rotation, 0.001f)
+        assertEquals(StickerKind.OfRule(Rule.LOOP), s[1].kind)
+        assertEquals(Sticker.MIN_SCALE, s[1].scale, 0f)
+        assertTrue(s[1].compact)
+        assertEquals(StickerKind.Note, s[2].kind)
+        assertEquals(false, s[2].compact)
     }
 
     @Test

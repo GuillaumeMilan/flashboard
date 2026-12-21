@@ -26,13 +26,13 @@ object BlocFile {
     private const val MAX_POINTS = 100_000
 
     class Entry(val role: Role, val points: FloatArray)
-    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>, val meta: BlocMeta = BlocMeta())
+    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>, val meta: BlocMeta = BlocMeta(), val stickers: List<Sticker> = emptyList())
 
     /** Fichier illisible : le message est montré tel quel à l'utilisateur. */
     class Invalid(message: String) : Exception(message)
 
-    /** Nom, cotation, règles et note ne s'écrivent que s'ils sont renseignés : un lecteur plus ancien les ignore. */
-    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>, meta: BlocMeta = BlocMeta()) {
+    /** Nom, cotation, règles, note et autocollants ne s'écrivent que s'ils sont renseignés : un lecteur plus ancien les ignore. */
+    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>, meta: BlocMeta = BlocMeta(), stickers: List<Sticker> = emptyList()) {
         val json = StringBuilder("{\"format\":$FORMAT,\"width\":$width,\"height\":$height,\"holds\":[")
         for ((i, h) in holds.withIndex()) {
             if (i > 0) json.append(',')
@@ -48,6 +48,7 @@ object BlocFile {
         meta.grade?.let { json.append(",\"grade\":{\"system\":\"").append(it.system.name).append("\",\"value\":").append(quote(it.value)).append("}") }
         if (meta.rules.isNotEmpty()) json.append(",\"rules\":[").append(meta.rules.joinToString(",") { "\"${it.name}\"" }).append("]")
         if (meta.note.isNotEmpty()) json.append(",\"note\":").append(quote(meta.note))
+        if (stickers.isNotEmpty()) json.append(",\"stickers\":[").append(stickers.take(Sticker.MAX_COUNT).joinToString(",") { sticker(it) }).append("]")
         json.append("}")
         val zip = ZipOutputStream(out)
         zip.putNextEntry(ZipEntry("photo.jpg"))
@@ -107,7 +108,7 @@ object BlocFile {
             }
             Entry(role, pts)
         }
-        return Content(photo, w, h, holds, meta(root))
+        return Content(photo, w, h, holds, meta(root), stickers(root))
     }
 
     /** Champs facultatifs : une valeur absente, inconnue ou mal formée est ignorée, elle ne rend pas le fichier invalide. */
@@ -115,13 +116,58 @@ object BlocFile {
         val grade = (root["grade"] as? Map<*, *>)?.let { g ->
             val system = GradeSystem.values().firstOrNull { it.name == g["system"] }
             val value = g["value"] as? String
-            if (system != null && value != null && value in system.values) Grade(system, value) else null
+            val normal = value?.let { system?.normalize(it) }
+            if (system != null && normal != null) Grade(system, normal) else null
         }
-        val rules = (root["rules"] as? List<*>).orEmpty().mapNotNull { r -> Rule.values().firstOrNull { it.name == r } }.toSet()
+        // Deux règles qui s'excluent : la première écrite est gardée.
+        var rules = BlocMeta()
+        for (r in (root["rules"] as? List<*>).orEmpty()) {
+            val rule = Rule.values().firstOrNull { it.name == r } ?: continue
+            if (rule.excludes !in rules.rules) rules = rules.withRule(rule)
+        }
         return BlocMeta(
-            (root["name"] as? String).orEmpty().trim().take(BlocMeta.MAX_NAME), grade, rules,
+            (root["name"] as? String).orEmpty().trim().take(BlocMeta.MAX_NAME), grade, rules.rules,
             (root["note"] as? String).orEmpty().trim().take(BlocMeta.MAX_NOTE),
         )
+    }
+
+    private fun sticker(s: Sticker): String {
+        val kind = when (val k = s.kind) {
+            StickerKind.Name -> "name"
+            StickerKind.Grade -> "grade"
+            StickerKind.Note -> "note"
+            is StickerKind.OfRule -> "rule\",\"rule\":\"${k.rule.name}"
+        }
+        return String.format(
+            Locale.ROOT, "{\"kind\":\"%s\",\"x\":%.4f,\"y\":%.4f,\"scale\":%.3f,\"rotation\":%.1f%s}",
+            kind, s.x, s.y, s.scale, s.rotation, if (s.compact) ",\"compact\":true" else "",
+        )
+    }
+
+    /** Autocollants facultatifs : une entrée inconnue ou mal formée est ignorée, les valeurs hors bornes sont ramenées dedans, un seul autocollant par information. */
+    private fun stickers(root: Map<*, *>): List<Sticker> {
+        val out = ArrayList<Sticker>()
+        for (item in (root["stickers"] as? List<*>).orEmpty()) {
+            if (out.size >= Sticker.MAX_COUNT) break
+            val m = item as? Map<*, *> ?: continue
+            val kind = when (m["kind"]) {
+                "name" -> StickerKind.Name
+                "grade" -> StickerKind.Grade
+                "note" -> StickerKind.Note
+                "rule" -> StickerKind.OfRule(Rule.values().firstOrNull { it.name == m["rule"] } ?: continue)
+                else -> continue
+            }
+            if (out.any { it.kind == kind }) continue
+            fun num(key: String, default: Float? = null) = (m[key] as? Double)?.takeIf { it.isFinite() }?.toFloat() ?: default
+            val x = num("x") ?: continue
+            val y = num("y") ?: continue
+            out.add(Sticker(
+                kind, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f),
+                (num("scale") ?: 1f).coerceIn(Sticker.MIN_SCALE, Sticker.MAX_SCALE), Sticker.turn(num("rotation") ?: 0f),
+                kind is StickerKind.OfRule && m["compact"] == true,
+            ))
+        }
+        return out
     }
 
     private fun quote(text: String): String {
