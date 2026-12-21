@@ -136,7 +136,7 @@ class StickerPainter(private val ctx: Context) {
         val k = unit * s.scale * lift
         val w = size.w
         val h = size.h
-        c.save()
+        val saved = c.save()
         c.translate(cx, cy)
         c.rotate(s.rotation)
         c.scale(k, k)
@@ -158,7 +158,7 @@ class StickerPainter(private val ctx: Context) {
         c.drawRoundRect(box, r - 2f, r - 2f, if (inverted) gradient else fill)
         box.inset(-2f, -2f)
         content(c, content, s.compact, w, h, view * k)
-        c.restore()
+        c.restoreToCount(saved)   // le calque de transparence ouvert plus haut compte pour une sauvegarde de plus
     }
 
     /** Ombre portée : un trait serré et une lueur large, décalée vers le bas, faites de couches translucides. */
