@@ -20,6 +20,9 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
+import androidx.core.content.ContextCompat
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
@@ -33,6 +36,12 @@ class Shape(val path: Path, val color: Int, val selected: Boolean)
 /** La photo du mur (zoom et déplacement aux doigts), les prises du bloc par-dessus et leurs effets. */
 class WallView(ctx: Context) : View(ctx) {
     var onTap: ((Float, Float) -> Unit)? = null
+    /** Un autocollant touché sans le bouger. */
+    var onStickerTap: ((Sticker) -> Unit)? = null
+    /** Un autocollant lâché ailleurs que sur la corbeille : sa nouvelle position, taille et rotation. */
+    var onStickerChange: ((Sticker) -> Unit)? = null
+    /** Un autocollant lâché sur la corbeille : tel qu'il était avant d'être pris. */
+    var onStickerTrash: ((Sticker) -> Unit)? = null
     private var reading = false
     private val density = ctx.resources.displayMetrics.density
     private val overlap = Fx.OVERLAP_DP * density
@@ -88,6 +97,13 @@ class WallView(ctx: Context) : View(ctx) {
     private var analysisStart = 0f
     private var growing: Path? = null
     private var growStart = 0f
+    private val painter = StickerPainter(ctx)
+    private var stickers: List<Sticker> = emptyList()
+    private var stickerMeta = BlocMeta()
+    private var drag: Drag? = null
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private val trashFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trashIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_delete)!!.mutate()
     private var veilLevel = 1f      // 1 : voile et prises éclairées (édition), 0 : photo nue (lecture)
 
     private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -121,9 +137,29 @@ class WallView(ctx: Context) : View(ctx) {
         }
     })
 
+    /** Un autocollant tenu au doigt : `start` est l'état d'avant, `current` celui qu'on voit. */
+    private class Drag(val start: Sticker, val content: StickerContent) {
+        var current = start
+        var moved = false
+        var pinched = false
+        var hot = false
+        var baseX = 0f; var baseY = 0f; var baseScale = 1f; var baseRotation = 0f   // centre en pixels photo
+        var baseCx = 0f; var baseCy = 0f; var baseDist = 0f; var baseAngle = 0f    // doigts, en pixels écran
+        val active get() = moved || pinched
+    }
+
+    /** Les autocollants à montrer, avec ce qu'ils disent (`meta`). */
+    fun showStickers(list: List<Sticker>, meta: BlocMeta) {
+        stickers = list
+        stickerMeta = meta
+        if (drag != null && list.none { it.kind == drag?.start?.kind }) drag = null
+        invalidate()
+    }
+
     /** Nouvelle photo : elle se déplie comme une feuille plissée. */
     fun setPhoto(bmp: Bitmap) {
         photo = bmp
+        drag = null
         photoPaint.shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         fit()
         cloth.reset()
@@ -140,6 +176,8 @@ class WallView(ctx: Context) : View(ctx) {
         photo = null
         photoPaint.shader = null
         shapes = emptyList()
+        stickers = emptyList()
+        drag = null
         cloth.reset()
         particles.clear()
         busy = false
@@ -227,10 +265,115 @@ class WallView(ctx: Context) : View(ctx) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = fit()
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (stickerTouch(e)) return true
         scaler.onTouchEvent(e)
         if (!scaler.isInProgress) gestures.onTouchEvent(e)
         return true
     }
+
+    /** Pixels écran par pixel photo. */
+    private fun viewScale(): Float {
+        matrix.getValues(values)
+        return values[Matrix.MSCALE_X]
+    }
+
+    /**
+     * « Le premier doigt décide » : un toucher qui commence sur un autocollant le déplace (un second doigt le
+     * redimensionne et le tourne) et les détecteurs de la photo ne voient rien ; ailleurs, rien ne change pour eux.
+     * Vrai si l'événement est pris.
+     */
+    private fun stickerTouch(e: MotionEvent): Boolean {
+        val p = photo
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            drag = null
+            if (reading || p == null || cloth.unfolding || !matrix.invert(inverse)) return false
+            point[0] = e.x
+            point[1] = e.y
+            inverse.mapPoints(point)
+            val view = viewScale()
+            val area = width * (height - overlap)
+            for (s in stickers.asReversed()) {
+                val content = stickerContent(s.kind, stickerMeta) ?: continue
+                if (!painter.hit(content, s, p.width, p.height, view, density, area, point[0], point[1])) continue
+                drag = Drag(s, content).also { rebase(it, e, -1, p) }
+                parent?.requestDisallowInterceptTouchEvent(true)
+                return true
+            }
+            return false
+        }
+        val d = drag ?: return false
+        if (p == null) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> rebase(d, e, -1, p)
+            MotionEvent.ACTION_POINTER_UP -> rebase(d, e, e.actionIndex, p)
+            MotionEvent.ACTION_MOVE -> dragTo(d, e, p)
+            MotionEvent.ACTION_UP -> {
+                drag = null
+                val s = d.current
+                when {
+                    !d.active -> onStickerTap?.invoke(d.start)
+                    d.hot -> onStickerTrash?.invoke(d.start)
+                    else -> onStickerChange?.invoke(s.copy(
+                        x = s.x.coerceIn(0f, 1f), y = s.y.coerceIn(0f, 1f), rotation = if (abs(s.rotation) < SNAP_DEGREES) 0f else s.rotation,
+                    ))
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> drag = null
+        }
+        invalidate()
+        return true
+    }
+
+    /** Les deux premiers doigts encore posés (sans `skip`) : leur milieu, leur écart et leur angle. */
+    private fun fingers(e: MotionEvent, skip: Int) = (0 until e.pointerCount).filter { it != skip }.take(2)
+
+    /** Repart de l'état actuel quand le nombre de doigts change : rien ne saute. */
+    private fun rebase(d: Drag, e: MotionEvent, skip: Int, p: Bitmap) {
+        val f = fingers(e, skip)
+        if (f.isEmpty()) return
+        d.baseCx = f.map { e.getX(it) }.average().toFloat()
+        d.baseCy = f.map { e.getY(it) }.average().toFloat()
+        d.baseX = d.current.x * p.width
+        d.baseY = d.current.y * p.height
+        d.baseScale = d.current.scale
+        d.baseRotation = d.current.rotation
+        d.baseDist = 0f
+        if (f.size == 2) {
+            val dx = e.getX(f[1]) - e.getX(f[0])
+            val dy = e.getY(f[1]) - e.getY(f[0])
+            d.baseDist = max(1f, hypot(dx, dy))
+            d.baseAngle = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+            d.pinched = true
+        }
+    }
+
+    private fun dragTo(d: Drag, e: MotionEvent, p: Bitmap) {
+        val f = fingers(e, -1)
+        if (f.isEmpty()) return
+        val cx = f.map { e.getX(it) }.average().toFloat()
+        val cy = f.map { e.getY(it) }.average().toFloat()
+        if (!d.active) {
+            if (hypot(cx - d.baseCx, cy - d.baseCy) < slop) return
+            d.moved = true
+        }
+        val view = viewScale()
+        var scale = d.baseScale
+        var rotation = d.baseRotation
+        if (f.size == 2 && d.baseDist > 0f) {
+            val dx = e.getX(f[1]) - e.getX(f[0])
+            val dy = e.getY(f[1]) - e.getY(f[0])
+            scale = (d.baseScale * hypot(dx, dy) / d.baseDist).coerceIn(Sticker.MIN_SCALE, Sticker.MAX_SCALE)
+            rotation = Sticker.turn(d.baseRotation + Math.toDegrees(atan2(dy, dx).toDouble()).toFloat() - d.baseAngle)
+        }
+        d.current = d.start.copy(
+            x = (d.baseX + (cx - d.baseCx) / view) / p.width, y = (d.baseY + (cy - d.baseCy) / view) / p.height,
+            scale = scale, rotation = rotation,
+        )
+        d.hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
+    }
+
+    private fun trashX() = width / 2f
+    private fun trashY() = height - overlap - (TRASH_MARGIN + TRASH_SIZE / 2) * density
 
     private fun isBusy() = busy || analysing || time < busyUntil
 
@@ -284,7 +427,10 @@ class WallView(ctx: Context) : View(ctx) {
         if (animating()) kick()
     }
 
-    override fun onDraw(canvas: Canvas) = paint(canvas, matrix, density, true)
+    override fun onDraw(canvas: Canvas) {
+        paint(canvas, matrix, density, true)
+        drawTrash(canvas)
+    }
 
     /** Une scène : photo, prises, puis effets si `fx`. Sert à l'écran (unité = 1 dp) comme à l'export (unité liée à la photo). */
     private fun paint(c: Canvas, m: Matrix, unit: Float, fx: Boolean) {
@@ -301,11 +447,56 @@ class WallView(ctx: Context) : View(ctx) {
             c.drawBitmap(p, 0f, 0f, bitmapPaint)
             c.restore()
         }
-        if (!(fx && cloth.unfolding)) drawHolds(c, p, m, unit, fx)
+        if (!(fx && cloth.unfolding)) {
+            drawHolds(c, p, m, unit, fx)
+            drawStickers(c, p, m)
+        }
         if (!fx) return
         if (isBusy()) drawSheen(c)
         particles.draw(c)
         drawRing(c)
+    }
+
+    /** Au-dessus des prises et du voile, en coordonnées photo : collés à la photo, ils suivent le zoom et partent à l'export. */
+    private fun drawStickers(c: Canvas, p: Bitmap, m: Matrix) {
+        if (stickers.isEmpty()) return
+        m.getValues(values)
+        val view = values[Matrix.MSCALE_X]
+        val unit = StickerPainter.stickerUnit(p.width, p.height)
+        val held = drag
+        c.save()
+        c.concat(m)
+        for (s in stickers) {
+            if (s.kind == held?.start?.kind) continue
+            val content = stickerContent(s.kind, stickerMeta) ?: continue
+            painter.draw(c, content, s, s.x * p.width, s.y * p.height, unit, view)
+        }
+        // Celui qu'on tient passe devant, un peu soulevé ; sur la corbeille il rétrécit et s'efface.
+        if (held != null) {
+            val s = held.current
+            val lift = if (!held.active) 1f else if (held.hot) LIFT * 0.6f else LIFT
+            painter.draw(c, held.content, s, s.x * p.width, s.y * p.height, unit, view, lift, if (held.hot) 0.55f else 1f)
+        }
+        c.restore()
+    }
+
+    /** La corbeille, en bas de la vue, tant qu'un autocollant est déplacé. */
+    private fun drawTrash(c: Canvas) {
+        val d = drag ?: return
+        if (!d.active) return
+        val r = TRASH_SIZE / 2 * density * (if (d.hot) 1.25f else 1f)
+        val x = trashX()
+        val y = trashY()
+        trashFill.style = Paint.Style.FILL
+        trashFill.color = if (d.hot) TRASH_HOT else 0xCC0B0C10.toInt()
+        c.drawCircle(x, y, r, trashFill)
+        trashFill.style = Paint.Style.STROKE
+        trashFill.strokeWidth = 1.5f * density
+        trashFill.color = if (d.hot) Color.WHITE else 0x59FFFFFF
+        c.drawCircle(x, y, r, trashFill)
+        val h = (12 * density * (if (d.hot) 1.25f else 1f)).roundToInt()
+        trashIcon.setBounds(x.roundToInt() - h, y.roundToInt() - h, x.roundToInt() + h, y.roundToInt() + h)
+        trashIcon.draw(c)
     }
 
     private fun drawHolds(c: Canvas, p: Bitmap, m: Matrix, unit: Float, fx: Boolean) {
@@ -385,5 +576,11 @@ class WallView(ctx: Context) : View(ctx) {
     companion object {
         const val MIN_ZOOM = 0.8f
         const val MAX_ZOOM = 12f
+        private const val LIFT = 1.06f           // un autocollant tenu au doigt grossit un peu
+        private const val SNAP_DEGREES = 4f      // en deçà, une rotation revient à l'horizontale
+        private const val TRASH_SIZE = 56f       // dp
+        private const val TRASH_MARGIN = 16f     // dp, au-dessus du panneau
+        private const val TRASH_REACH = 44f      // dp du centre de la corbeille où elle s'active
+        private const val TRASH_HOT = 0xFFFF1744.toInt()
     }
 }
