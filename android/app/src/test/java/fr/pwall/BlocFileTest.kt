@@ -127,6 +127,30 @@ class BlocFileTest {
     }
 
     @Test
+    fun metaRoundTrip() {
+        val meta = BlocMeta("Le \"toit\" \\ d'Élo\n🙂", Grade(GradeSystem.FONT, "6b+"), setOf(Rule.NO_FOOT, Rule.LOOP), "départ assis\ttalon")
+        val out = ByteArrayOutputStream()
+        BlocFile.write(out, photo, 640, 480, listOf(BlocFile.Entry(Role.START, square)), meta)
+        val m = read(out.toByteArray()).meta
+        assertEquals(meta.name, m.name)
+        assertEquals(meta.grade, m.grade)
+        assertEquals(meta.rules, m.rules)
+        assertEquals(meta.note, m.note)
+    }
+
+    @Test
+    fun metaIsOptionalAndTolerant() {
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        assertTrue(read(withJson("$base}")).meta.isEmpty)
+        val m = read(withJson("""$base,"name":12,"grade":{"system":"FONT","value":"12z"},"rules":["NO_FOOT","VOLER",3],"note":"ok"}""")).meta
+        assertEquals("", m.name)
+        assertEquals(null, m.grade)
+        assertEquals(setOf(Rule.NO_FOOT), m.rules)
+        assertEquals("ok", m.note)
+        assertEquals(Grade(GradeSystem.COLOR, "bleu-3"), read(withJson("""$base,"grade":{"system":"COLOR","value":"bleu-3"}}""")).meta.grade)
+    }
+
+    @Test
     fun boobyTrappedArchiveIsRejected() {
         val json = """{"format":1,"width":100,"height":100,"holds":[]}""".toByteArray()
         val photo = "photo.jpg" to byteArrayOf(1, 2, 3)

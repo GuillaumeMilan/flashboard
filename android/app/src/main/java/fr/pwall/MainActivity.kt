@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
     private var uiContours: List<Contour> = emptyList()
     private var uiSelected: Contour? = null
     private var merging = false
+    private var meta = BlocMeta()   // nom, cotation, règles du bloc en cours
     private var reading = false
     private lateinit var actions: View
     private lateinit var altPill: View
@@ -390,6 +391,7 @@ class MainActivity : ComponentActivity() {
         uiContours = emptyList()
         uiSelected = null
         selectedRole = null
+        meta = BlocMeta()
         merging = false
         reading = false
         wall.setReading(false, animate = false)
@@ -576,6 +578,7 @@ class MainActivity : ComponentActivity() {
         uiContours = emptyList()
         uiSelected = null
         selectedRole = null
+        meta = BlocMeta()
         reading = false
         wall.setReading(false, animate = false)
         styleChips()
@@ -920,17 +923,18 @@ class MainActivity : ComponentActivity() {
     private fun blocName() = "bloc-${LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE)}.fb"
 
     /** Sur le fil de travail : le bloc au format .fb, la photo propre et les contours. */
-    private fun writeBloc(bmp: Bitmap, out: OutputStream) {
+    private fun writeBloc(bmp: Bitmap, meta: BlocMeta, out: OutputStream) {
         val jpeg = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
-        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) })
+        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) }, meta)
     }
 
     /** Le .fb partagé : un autre téléphone peut rouvrir et modifier le bloc. */
     private fun shareBloc() {
         val bmp = photo ?: return hint("Ajoutez une photo avant de partager")
+        val saved = meta
         submit {
             val file = File(File(cacheDir, "photos").apply { mkdirs() }, "bloc.fb")
-            file.outputStream().use { writeBloc(bmp, it) }
+            file.outputStream().use { writeBloc(bmp, saved, it) }
             send(file, BLOC_MIME)
         }
     }
@@ -938,9 +942,10 @@ class MainActivity : ComponentActivity() {
     /** Le .fb enregistré là où l'utilisateur l'a choisi : c'est la sauvegarde du bloc en cours. */
     private fun saveBloc(uri: Uri) {
         val bmp = photo ?: return hint("Ajoutez une photo avant d'enregistrer")
+        val saved = meta
         submit {
             try {
-                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, it) }
+                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, saved, it) }
                 notify("Bloc enregistré")
             } catch (e: Exception) {
                 notify("Enregistrement impossible")
@@ -1015,6 +1020,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 setPhoto(bmp)
+                meta = content.meta
                 submit {
                     for (e in content.holds) {
                         val pts = BlocFile.scaled(e.points, f)

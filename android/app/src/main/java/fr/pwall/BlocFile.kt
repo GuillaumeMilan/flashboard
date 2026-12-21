@@ -26,12 +26,13 @@ object BlocFile {
     private const val MAX_POINTS = 100_000
 
     class Entry(val role: Role, val points: FloatArray)
-    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>)
+    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>, val meta: BlocMeta = BlocMeta())
 
     /** Fichier illisible : le message est montré tel quel à l'utilisateur. */
     class Invalid(message: String) : Exception(message)
 
-    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>) {
+    /** Nom, cotation, règles et note ne s'écrivent que s'ils sont renseignés : un lecteur plus ancien les ignore. */
+    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>, meta: BlocMeta = BlocMeta()) {
         val json = StringBuilder("{\"format\":$FORMAT,\"width\":$width,\"height\":$height,\"holds\":[")
         for ((i, h) in holds.withIndex()) {
             if (i > 0) json.append(',')
@@ -42,7 +43,12 @@ object BlocFile {
             }
             json.append("]}")
         }
-        json.append("]}")
+        json.append("]")
+        if (meta.name.isNotEmpty()) json.append(",\"name\":").append(quote(meta.name))
+        meta.grade?.let { json.append(",\"grade\":{\"system\":\"").append(it.system.name).append("\",\"value\":").append(quote(it.value)).append("}") }
+        if (meta.rules.isNotEmpty()) json.append(",\"rules\":[").append(meta.rules.joinToString(",") { "\"${it.name}\"" }).append("]")
+        if (meta.note.isNotEmpty()) json.append(",\"note\":").append(quote(meta.note))
+        json.append("}")
         val zip = ZipOutputStream(out)
         zip.putNextEntry(ZipEntry("photo.jpg"))
         zip.write(photo)
@@ -101,7 +107,35 @@ object BlocFile {
             }
             Entry(role, pts)
         }
-        return Content(photo, w, h, holds)
+        return Content(photo, w, h, holds, meta(root))
+    }
+
+    /** Champs facultatifs : une valeur absente, inconnue ou mal formée est ignorée, elle ne rend pas le fichier invalide. */
+    private fun meta(root: Map<*, *>): BlocMeta {
+        val grade = (root["grade"] as? Map<*, *>)?.let { g ->
+            val system = GradeSystem.values().firstOrNull { it.name == g["system"] }
+            val value = g["value"] as? String
+            if (system != null && value != null && value in system.values) Grade(system, value) else null
+        }
+        val rules = (root["rules"] as? List<*>).orEmpty().mapNotNull { r -> Rule.values().firstOrNull { it.name == r } }.toSet()
+        return BlocMeta(
+            (root["name"] as? String).orEmpty().trim().take(BlocMeta.MAX_NAME), grade, rules,
+            (root["note"] as? String).orEmpty().trim().take(BlocMeta.MAX_NOTE),
+        )
+    }
+
+    private fun quote(text: String): String {
+        val b = StringBuilder("\"")
+        for (c in text) when {
+            c == '"' -> b.append("\\\"")
+            c == '\\' -> b.append("\\\\")
+            c == '\n' -> b.append("\\n")
+            c == '\r' -> b.append("\\r")
+            c == '\t' -> b.append("\\t")
+            c < ' ' -> b.append(String.format(Locale.ROOT, "\\u%04x", c.code))
+            else -> b.append(c)
+        }
+        return b.append('"').toString()
     }
 
     private const val NOT_A_BLOC = "Ce fichier n'est pas un bloc Flashboard"
