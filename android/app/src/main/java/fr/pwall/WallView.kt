@@ -17,6 +17,7 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.os.SystemClock
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -103,6 +104,7 @@ class WallView(ctx: Context) : View(ctx) {
     private var drag: Drag? = null
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private val trashFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val trashBand = Paint()
     private val trashIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_delete)!!.mutate()
     private var veilLevel = 1f      // 1 : voile et prises éclairées (édition), 0 : photo nue (lecture)
 
@@ -143,6 +145,7 @@ class WallView(ctx: Context) : View(ctx) {
         var moved = false
         var pinched = false
         var hot = false
+        var shownAt = 0L   // apparition de la corbeille, pour son fondu
         var baseX = 0f; var baseY = 0f; var baseScale = 1f; var baseRotation = 0f   // centre en pixels photo
         var baseCx = 0f; var baseCy = 0f; var baseDist = 0f; var baseAngle = 0f    // doigts, en pixels écran
         val active get() = moved || pinched
@@ -369,7 +372,9 @@ class WallView(ctx: Context) : View(ctx) {
             x = (d.baseX + (cx - d.baseCx) / view) / p.width, y = (d.baseY + (cy - d.baseCy) / view) / p.height,
             scale = scale, rotation = rotation,
         )
-        d.hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
+        val hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
+        if (hot != d.hot) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // une vibration à l'entrée et à la sortie
+        d.hot = hot
     }
 
     private fun trashX() = width / 2f
@@ -480,23 +485,31 @@ class WallView(ctx: Context) : View(ctx) {
         c.restore()
     }
 
-    /** La corbeille, en bas de la vue, tant qu'un autocollant est déplacé. */
+    /**
+     * La corbeille, tant qu'un autocollant est déplacé : un bandeau sombre qui monte du bas de la vue et une icône
+     * qui ne bouge pas. Au passage de l'autocollant, seule la couleur change (et le téléphone vibre, voir dragTo).
+     */
     private fun drawTrash(c: Canvas) {
         val d = drag ?: return
         if (!d.active) return
-        val r = TRASH_SIZE / 2 * density * (if (d.hot) 1.25f else 1f)
+        if (d.shownAt == 0L) d.shownAt = SystemClock.uptimeMillis()
+        val a = ((SystemClock.uptimeMillis() - d.shownAt) / TRASH_FADE_MS).coerceIn(0f, 1f)
+        val bottom = height - overlap
+        val top = bottom - TRASH_BAND * density
+        trashBand.shader = LinearGradient(0f, top, 0f, bottom, 0, ((TRASH_BAND_ALPHA * a * 255).roundToInt() shl 24), Shader.TileMode.CLAMP)
+        c.drawRect(0f, top, width.toFloat(), bottom, trashBand)
         val x = trashX()
         val y = trashY()
+        val r = TRASH_SIZE / 2 * density
         trashFill.style = Paint.Style.FILL
-        trashFill.color = if (d.hot) TRASH_HOT else 0xCC0B0C10.toInt()
+        trashFill.color = if (d.hot) TRASH_HOT else 0x66000000
+        trashFill.alpha = (Color.alpha(trashFill.color) * a).roundToInt()
         c.drawCircle(x, y, r, trashFill)
-        trashFill.style = Paint.Style.STROKE
-        trashFill.strokeWidth = 1.5f * density
-        trashFill.color = if (d.hot) Color.WHITE else 0x59FFFFFF
-        c.drawCircle(x, y, r, trashFill)
-        val h = (12 * density * (if (d.hot) 1.25f else 1f)).roundToInt()
+        val h = (12 * density).roundToInt()
+        trashIcon.alpha = (255 * a).roundToInt()
         trashIcon.setBounds(x.roundToInt() - h, y.roundToInt() - h, x.roundToInt() + h, y.roundToInt() + h)
         trashIcon.draw(c)
+        if (a < 1f) postInvalidateOnAnimation()
     }
 
     private fun drawHolds(c: Canvas, p: Bitmap, m: Matrix, unit: Float, fx: Boolean) {
@@ -578,7 +591,10 @@ class WallView(ctx: Context) : View(ctx) {
         const val MAX_ZOOM = 12f
         private const val LIFT = 1.06f           // un autocollant tenu au doigt grossit un peu
         private const val SNAP_DEGREES = 4f      // en deçà, une rotation revient à l'horizontale
-        private const val TRASH_SIZE = 56f       // dp
+        private const val TRASH_SIZE = 52f       // dp
+        private const val TRASH_BAND = 132f      // dp, hauteur du bandeau
+        private const val TRASH_BAND_ALPHA = 0.5f
+        private const val TRASH_FADE_MS = 160f
         private const val TRASH_MARGIN = 16f     // dp, au-dessus du panneau
         private const val TRASH_REACH = 44f      // dp du centre de la corbeille où elle s'active
         private const val TRASH_HOT = 0xFFFF1744.toInt()

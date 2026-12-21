@@ -1221,12 +1221,12 @@ class MainActivity : ComponentActivity() {
         wall.showStickers(list, meta)
     }
 
-    /** Un toucher sur le nom, la cotation ou le texte libre ouvre sa feuille ; sur une règle, il la réduit à son icône ou la déplie. */
-    private fun tapSticker(s: Sticker) = when (s.kind) {
+    /** Un toucher sur le nom, la cotation ou le texte libre ouvre sa feuille ; sur une règle, il rappelle son nom. */
+    private fun tapSticker(s: Sticker): Unit = when (s.kind) {
         StickerKind.Name -> sheets.name()
         StickerKind.Grade -> sheets.grade()
         StickerKind.Note -> sheets.note()
-        is StickerKind.OfRule -> setStickers(stickers.map { if (it.kind == s.kind) it.copy(compact = !it.compact) else it })
+        is StickerKind.OfRule -> notify(s.kind.rule.label)   // l'icône seule sur la photo : un toucher rappelle son nom
     }
 
     /**

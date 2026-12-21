@@ -164,7 +164,7 @@ object BlocFile {
             out.add(Sticker(
                 kind, x.coerceIn(0f, 1f), y.coerceIn(0f, 1f),
                 (num("scale") ?: 1f).coerceIn(Sticker.MIN_SCALE, Sticker.MAX_SCALE), Sticker.turn(num("rotation") ?: 0f),
-                kind is StickerKind.OfRule && m["compact"] == true,
+                kind is StickerKind.OfRule,   // une règle est toujours une icône seule
             ))
         }
         return out

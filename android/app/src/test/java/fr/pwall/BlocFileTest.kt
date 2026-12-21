@@ -190,7 +190,7 @@ class BlocFileTest {
         val stickers = listOf(
             Sticker(StickerKind.Name, 0.261f, 0.067f),
             Sticker(StickerKind.Grade, 0.178f, 0.17f, 1.5f, -12.5f),
-            Sticker(StickerKind.OfRule(Rule.SIT_START), 0.8f, 0.949f),
+            Sticker(StickerKind.OfRule(Rule.SIT_START), 0.8f, 0.949f, compact = true),   // une règle est toujours une icône seule
             Sticker(StickerKind.OfRule(Rule.NO_MATCH), 0.787f, 0.866f, compact = true),
             Sticker(StickerKind.Note, 0.7f, 0.783f, 0.8f, 90f),
         )

@@ -261,8 +261,9 @@ class StickerPainter(private val ctx: Context) {
 
         fun defaultPlace(painter: StickerPainter, kind: StickerKind, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): Sticker {
             val u = stickerUnit(photoW, photoH)
-            val mine = stickerContent(kind, meta)?.let { painter.size(it, false) } ?: Size(EMPTY_WIDTH, 36f)
-            fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f))
+            val mine = stickerContent(kind, meta)?.let { painter.size(it, kind is StickerKind.OfRule) } ?: Size(EMPTY_WIDTH, 36f)
+            val icon = kind is StickerKind.OfRule   // une règle se pose en icône seule
+            fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f), compact = icon)
             val pw = photoW / u
             val ph = photoH / u
             return when (kind) {
