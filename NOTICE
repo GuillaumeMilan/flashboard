@@ -1,0 +1,22 @@
+Flashboard
+Copyright 2026 Guillaume Milan
+
+Ce logiciel est distribué sous licence Apache, version 2.0 (voir LICENSE).
+
+Composants tiers distribués avec l'application
+----------------------------------------------
+
+Modèles de segmentation (android/app/src/main/assets/*.onnx)
+  MobileSAM, converti au format ONNX : https://huggingface.co/HRusby/mobilesam-onnx
+  D'après MobileSAM (Chaoning Zhang et al.) : https://github.com/ChaoningZhang/MobileSAM
+  et Segment Anything (Meta AI) : https://github.com/facebookresearch/segment-anything
+  Licence Apache 2.0.
+
+ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android)
+  Copyright Microsoft Corporation. Licence MIT.
+
+Bibliothèques AndroidX (androidx.core, androidx.activity)
+  Copyright The Android Open Source Project. Licence Apache 2.0.
+
+Icônes de l'interface (android/app/src/main/res/drawable/ic_*.xml, sauf ic_launcher_foreground)
+  Material Icons, Google. Licence Apache 2.0.

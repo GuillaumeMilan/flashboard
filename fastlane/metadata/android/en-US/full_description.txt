@@ -1,0 +1,21 @@
+Flashboard lets you set a boulder problem on a spray wall, the way a connected board does, but from a plain photo.
+
+<b>How it works</b>
+<ul>
+<li>Take a photo of the wall, or pick one.</li>
+<li>Tap a hold: its outline is detected and drawn.</li>
+<li>Give it a role: start (green), hand hold (blue), foot (yellow), finish (red).</li>
+<li>Fix it if needed: another outline, merging two detections, removal.</li>
+<li>Switch to reading mode to browse the photo without changing anything.</li>
+</ul>
+
+<b>Share and keep</b>
+<ul>
+<li>Export the problem as an image, ready to send.</li>
+<li>Export it as a .fb file (the photo and the outlines): another phone can open it, edit it and share it again.</li>
+</ul>
+
+<b>Everything stays on the phone</b>
+Hold detection runs on an embedded model (MobileSAM). The app asks for no permission, never connects to the internet and uploads no photo.
+
+The interface is in French. Beta version.

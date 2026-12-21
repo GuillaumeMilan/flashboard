@@ -1,0 +1,389 @@
+package fr.pwall
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.os.SystemClock
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Un contour à afficher : son tracé en coordonnées photo, sa couleur et s'il est sélectionné. */
+class Shape(val path: Path, val color: Int, val selected: Boolean)
+
+/** La photo du mur (zoom et déplacement aux doigts), les prises du bloc par-dessus et leurs effets. */
+class WallView(ctx: Context) : View(ctx) {
+    var onTap: ((Float, Float) -> Unit)? = null
+    private var reading = false
+    private val density = ctx.resources.displayMetrics.density
+    private val overlap = Fx.OVERLAP_DP * density
+    private var photo: Bitmap? = null
+    private var shapes: List<Shape> = emptyList()
+    private val matrix = Matrix()
+    private val inverse = Matrix()
+    private val values = FloatArray(9)
+    private val point = FloatArray(2)
+    private val rect = RectF()
+    private val area = RectF()
+    private var fitScale = 1f
+
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    // Pinceau « éclairé » : la photo en shader, pour remplir un contour sans clip (en coordonnées photo).
+    private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val veil = Paint().apply { color = (Fx.VEIL * 255).roundToInt() shl 24 }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+    }
+    private val stroke = Paint(halo)
+    private val measure = PathMeasure()
+    private val segment = Path()
+
+    private val cloth = Cloth(density)
+    private val particles = Particles(density)
+    private val sheen = Paint().apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
+        val a = (Fx.SHEEN_ALPHA * 255).roundToInt() shl 24
+        val colors = intArrayOf(
+            Palette.G1 and 0xFFFFFF, a or (Palette.G1 and 0xFFFFFF), a or (Palette.G2 and 0xFFFFFF),
+            a or (Palette.G3 and 0xFFFFFF), Palette.G3 and 0xFFFFFF,
+        )
+        shader = LinearGradient(0f, 0f, 1f, 0f, colors, floatArrayOf(0f, 0.3f, 0.5f, 0.7f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        shader = SweepGradient(0f, 0f, intArrayOf(Palette.G1, Palette.G2, Palette.G3, Palette.G1), floatArrayOf(0f, 0.33f, 0.66f, 1f))
+    }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    // Horloge des animations, en secondes : elle n'avance que pendant les images animées.
+    private var time = 0f
+    private var last = 0L
+    private var running = false
+    private val tick = Runnable { frame() }
+    private var busy = false
+    private var busyUntil = 0f
+    private var analysing = false
+    private var analysisX = 0f
+    private var analysisY = 0f
+    private var analysisStart = 0f
+    private var growing: Path? = null
+    private var growStart = 0f
+    private var veilLevel = 1f      // 1 : voile et prises éclairées (édition), 0 : photo nue (lecture)
+
+    private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(d: ScaleGestureDetector): Boolean {
+            matrix.getValues(values)
+            val cur = values[Matrix.MSCALE_X]
+            val f = (cur * d.scaleFactor).coerceIn(fitScale * MIN_ZOOM, fitScale * MAX_ZOOM) / cur
+            matrix.postScale(f, f, d.focusX, d.focusY)
+            invalidate()
+            return true
+        }
+    })
+
+    private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent) = true
+
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            matrix.postTranslate(-dx, -dy)
+            invalidate()
+            return true
+        }
+
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val p = photo ?: return true
+            if (cloth.unfolding || !matrix.invert(inverse)) return true
+            point[0] = e.x
+            point[1] = e.y
+            inverse.mapPoints(point)
+            if (point[0] >= 0 && point[1] >= 0 && point[0] < p.width && point[1] < p.height) onTap?.invoke(point[0], point[1])
+            return true
+        }
+    })
+
+    /** Nouvelle photo : elle se déplie comme une feuille plissée. */
+    fun setPhoto(bmp: Bitmap) {
+        photo = bmp
+        photoPaint.shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        fit()
+        cloth.reset()
+        cloth.unfold(time)
+        busyUntil = time + Fx.UNFOLD_BUSY_S
+        analysing = false
+        growing = null
+        kick()
+        invalidate()
+    }
+
+    /** Retour à l'accueil : plus de photo, de prises ni d'effets. */
+    fun clear() {
+        photo = null
+        photoPaint.shader = null
+        shapes = emptyList()
+        cloth.reset()
+        particles.clear()
+        busy = false
+        busyUntil = 0f
+        analysing = false
+        growing = null
+        invalidate()
+    }
+
+    fun show(shapes: List<Shape>) {
+        this.shapes = shapes
+        invalidate()
+    }
+
+    /** Mode lecture : sans voile, seuls les contours colorés restent. L'export (`snapshot`) garde le rendu d'édition. */
+    fun setReading(on: Boolean, animate: Boolean = true) {
+        reading = on
+        if (!animate) veilLevel = veilTarget()
+        kick()
+        invalidate()
+    }
+
+    private fun veilTarget() = if (reading) 0f else 1f
+
+    fun setBusy(busy: Boolean) {
+        this.busy = busy
+        if (busy) kick()
+    }
+
+    /** Début d'une analyse au point (x, y) de la photo : onde de tissu, particules en orbite et anneau. */
+    fun analysing(x: Float, y: Float) {
+        analysing = true
+        analysisX = x
+        analysisY = y
+        analysisStart = time
+        cloth.ripple(x, y, time)
+        kick()
+    }
+
+    fun clearAnalysing() {
+        analysing = false
+    }
+
+    /** Une prise vient d'apparaître : son contour se trace et une gerbe de sa couleur en part. */
+    fun burst(path: Path, color: Int) {
+        growing = path
+        growStart = time
+        measure.setPath(path, true)
+        val len = measure.length
+        if (len > 0f) {
+            path.computeBounds(rect, true)
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            for (k in 0 until Fx.BURST_COUNT) {
+                measure.getPosTan(len * Math.random().toFloat(), point, null)
+                val ang = atan2(point[1] - cy, point[0] - cx) + rnd(-0.5f..0.5f)
+                val v = rnd(Fx.BURST_SPEED) * density
+                matrix.mapPoints(point)
+                val rgb = if (Math.random() < Fx.BURST_WHITE) Color.WHITE else color
+                particles.emit(point[0], point[1], kotlin.math.cos(ang) * v, sin(ang) * v, rgb)
+            }
+        }
+        kick()
+        invalidate()
+    }
+
+    /** La photo à sa résolution, avec les prises, sans effets. */
+    fun snapshot(): Bitmap? {
+        val p = photo ?: return null
+        val bmp = Bitmap.createBitmap(p.width, p.height, Bitmap.Config.ARGB_8888)
+        paint(Canvas(bmp), Matrix(), min(p.width, p.height) / 400f, false)
+        return bmp
+    }
+
+    private fun fit() {
+        val p = photo ?: return
+        val availH = height - overlap
+        if (width == 0 || availH <= 0f) return
+        fitScale = min(width.toFloat() / p.width, availH / p.height)
+        matrix.reset()
+        matrix.postScale(fitScale, fitScale)
+        matrix.postTranslate((width - p.width * fitScale) / 2, (availH - p.height * fitScale) / 2)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = fit()
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        scaler.onTouchEvent(e)
+        if (!scaler.isInProgress) gestures.onTouchEvent(e)
+        return true
+    }
+
+    private fun isBusy() = busy || analysing || time < busyUntil
+
+    private fun animating() = photo != null && (isBusy() || particles.any() || cloth.active || growing != null || veilLevel != veilTarget())
+
+    private fun kick() {
+        if (running) return
+        running = true
+        last = 0L
+        postOnAnimation(tick)
+    }
+
+    private fun frame() {
+        val p = photo
+        val now = SystemClock.uptimeMillis()
+        val dt = if (last == 0L) 0f else min(0.05f, (now - last) / 1000f)
+        last = now
+        time += dt
+        if (growing != null && time - growStart >= Fx.DRAW_IN_S) growing = null
+        val target = veilTarget()
+        val step = dt / Fx.VEIL_FADE_S
+        veilLevel = if (veilLevel < target) min(target, veilLevel + step) else max(target, veilLevel - step)
+        if (p != null) {
+            cloth.update(time, matrix, p.width, p.height, min(width, height).toFloat())
+            updateAreas(p)
+            point[0] = analysisX
+            point[1] = analysisY
+            matrix.mapPoints(point)
+            particles.step(dt, isBusy(), area, analysing, point[0], point[1])
+        }
+        invalidate()
+        if (animating()) postOnAnimation(tick) else running = false
+    }
+
+    private fun updateAreas(p: Bitmap) {
+        matrix.getValues(values)
+        val s = values[Matrix.MSCALE_X]
+        rect.set(values[Matrix.MTRANS_X], values[Matrix.MTRANS_Y], values[Matrix.MTRANS_X] + p.width * s, values[Matrix.MTRANS_Y] + p.height * s)
+        area.set(rect)
+        if (!area.intersect(0f, 0f, width.toFloat(), height - overlap)) area.setEmpty()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        running = false
+        super.onDetachedFromWindow()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (animating()) kick()
+    }
+
+    override fun onDraw(canvas: Canvas) = paint(canvas, matrix, density, true)
+
+    /** Une scène : photo, prises, puis effets si `fx`. Sert à l'écran (unité = 1 dp) comme à l'export (unité liée à la photo). */
+    private fun paint(c: Canvas, m: Matrix, unit: Float, fx: Boolean) {
+        val p = photo ?: return
+        if (fx) {
+            cloth.update(time, m, p.width, p.height, min(width, height).toFloat())
+            updateAreas(p)
+            cloth.drawPhoto(c, p, m, bitmapPaint)
+            cloth.foldShading(c)
+            cloth.rippleShading(c)
+        } else {
+            c.save()
+            c.concat(m)
+            c.drawBitmap(p, 0f, 0f, bitmapPaint)
+            c.restore()
+        }
+        if (!(fx && cloth.unfolding)) drawHolds(c, p, m, unit, fx)
+        if (!fx) return
+        if (isBusy()) drawSheen(c)
+        particles.draw(c)
+        drawRing(c)
+    }
+
+    private fun drawHolds(c: Canvas, p: Bitmap, m: Matrix, unit: Float, fx: Boolean) {
+        if (shapes.isEmpty()) return
+        val k = if (fx) veilLevel else 1f
+        // Tout est dessiné en coordonnées photo : les tracés restent identiques d'une image à l'autre
+        // (cache de tracés du moteur), les largeurs en px écran sont divisées par l'échelle.
+        m.getValues(values)
+        val scale = values[Matrix.MSCALE_X]
+        c.save()
+        c.concat(m)
+        if (k > 0f) {
+            veil.alpha = (Fx.VEIL * k * 255).roundToInt()
+            c.drawRect(0f, 0f, p.width.toFloat(), p.height.toFloat(), veil)
+            for (s in shapes) c.drawPath(s.path, photoPaint)
+        }
+        for (s in shapes) {
+            val grow = if (fx && s.path === growing) easeOut((time - growStart) / Fx.DRAW_IN_S) else 1f
+            val sel = fx && s.selected && !reading   // jamais de sélection dans l'export
+            fill.color = (s.color and 0xFFFFFF) or ((Fx.FILL_ALPHA * grow * k * 255).roundToInt() shl 24)
+            c.drawPath(s.path, fill)
+            var outline = s.path
+            if (grow < 1f) {
+                measure.setPath(s.path, true)
+                segment.rewind()
+                measure.getSegment(0f, measure.length * grow, segment, true)
+                outline = segment
+            }
+            halo.strokeWidth = (if (sel) Fx.HALO_SEL_WIDTH else Fx.HALO_WIDTH) * unit / scale
+            halo.color = if (sel) Fx.HALO_SEL_COLOR else Fx.HALO_COLOR
+            c.drawPath(outline, halo)
+            stroke.strokeWidth = Fx.STROKE_WIDTH * unit / scale
+            stroke.color = s.color
+            c.drawPath(outline, stroke)
+        }
+        c.restore()
+    }
+
+    /** Reflet diagonal coloré qui balaie la photo pendant l'analyse. */
+    private fun drawSheen(c: Canvas) {
+        val diag = hypot(rect.width(), rect.height())
+        if (diag <= 0f) return
+        val w = Fx.SHEEN_WIDTH * diag
+        val phase = (time % Fx.SHEEN_S) / Fx.SHEEN_S
+        val center = -w + phase * (diag + 2 * w)
+        c.save()
+        c.clipRect(rect)
+        c.translate(rect.left, rect.top)
+        c.rotate(Math.toDegrees(atan2(rect.height() / diag, rect.width() / diag).toDouble()).toFloat())
+        c.translate(center - w / 2, 0f)
+        c.scale(w, 1f)
+        c.drawRect(-100f, -2 * diag, 100f, 2 * diag, sheen)
+        c.restore()
+    }
+
+    /** Anneau en dégradé conique qui pulse sur le point analysé. */
+    private fun drawRing(c: Canvas) {
+        if (!analysing) return
+        point[0] = analysisX
+        point[1] = analysisY
+        matrix.mapPoints(point)
+        val t = time - analysisStart
+        val r = Fx.RING_RADIUS * density * (1f + 0.12f * sin(t * 9f)) * easeOut(t / 0.18f)
+        c.save()
+        c.translate(point[0], point[1])
+        c.rotate(Math.toDegrees((t * 5f).toDouble()).toFloat())
+        ring.strokeWidth = Fx.RING_WIDTH * 3 * density
+        ring.alpha = 60
+        c.drawCircle(0f, 0f, r, ring)
+        ring.strokeWidth = Fx.RING_WIDTH * density
+        ring.alpha = 255
+        c.drawCircle(0f, 0f, r, ring)
+        c.restore()
+        c.drawCircle(point[0], point[1], 2.5f * density, dot)
+    }
+
+    companion object {
+        const val MIN_ZOOM = 0.8f
+        const val MAX_ZOOM = 12f
+    }
+}

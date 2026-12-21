@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+    <application
+        android:icon="@mipmap/ic_launcher"
+        android:label="${appLabel}"
+        android:largeHeap="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|uiMode|screenLayout|smallestScreenSize|density|fontScale|keyboard|navigation|locale|layoutDirection"
+            android:launchMode="singleTop"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!--
+                Android choisit l'application d'après le type du fichier, pas son extension, et .fb lui est inconnu.
+                Trois filtres pour s'en approcher : le type propre à Flashboard et les types génériques que les autres
+                applications donnent à un .fb ; le nom du fichier quand l'URI le porte ; le menu de partage.
+                Dans tous les cas le fichier est validé à son contenu.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.flashboard.bloc" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+            <!-- Nom en .fb, quel que soit le type annoncé. Plusieurs motifs : « .* » s'arrête au premier point du chemin. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathSuffix=".fb" />
+                <data android:pathPattern=".*\\.fb" />
+                <data android:pathPattern=".*\\..*\\.fb" />
+                <data android:pathPattern=".*\\..*\\..*\\.fb" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.fb" />
+            </intent-filter>
+            <!-- Le même, pour un fichier transmis sans type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathSuffix=".fb" />
+                <data android:pathPattern=".*\\.fb" />
+                <data android:pathPattern=".*\\..*\\.fb" />
+                <data android:pathPattern=".*\\..*\\..*\\.fb" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.fb" />
+            </intent-filter>
+            <!-- « Partager vers Flashboard » : le chemin le plus sûr depuis une messagerie. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.flashboard.bloc" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>

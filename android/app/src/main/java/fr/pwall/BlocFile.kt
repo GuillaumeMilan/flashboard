@@ -1,0 +1,249 @@
+package fr.pwall
+
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Le fichier `.fb` : un zip qui contient `photo.jpg` (la photo sans dessin) et `bloc.json` (les prises).
+ * Pas de dépendance Android, pour pouvoir le tester sur la JVM ; le JSON est lu et écrit à la main.
+ */
+object BlocFile {
+    const val FORMAT = 1
+    const val MAX_PHOTO = 40 shl 20
+    const val MAX_JSON = 5 shl 20
+    /** Plus grand côté d'une photo : celui que l'application écrit au plus, et que la mémoire permet de dessiner. */
+    const val MAX_SIDE = 2048         // côté de travail : une photo plus grande est réduite à l'ouverture
+    const val MAX_FILE_SIDE = 16_384  // au-delà, la photo d'un fichier est refusée
+    const val MIN_SIDE = 16
+    private const val MAX_HOLDS = 1000
+    const val MAX_ENTRIES = 16
+    const val MAX_SKIPPED = 8 shl 20   // octets décompressés d'entrées ignorées
+    private const val MAX_POINTS = 100_000
+
+    class Entry(val role: Role, val points: FloatArray)
+    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>)
+
+    /** Fichier illisible : le message est montré tel quel à l'utilisateur. */
+    class Invalid(message: String) : Exception(message)
+
+    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>) {
+        val json = StringBuilder("{\"format\":$FORMAT,\"width\":$width,\"height\":$height,\"holds\":[")
+        for ((i, h) in holds.withIndex()) {
+            if (i > 0) json.append(',')
+            json.append("{\"role\":\"").append(h.role.name).append("\",\"points\":[")
+            for ((j, v) in h.points.withIndex()) {
+                if (j > 0) json.append(',')
+                json.append(String.format(Locale.ROOT, "%.1f", v))
+            }
+            json.append("]}")
+        }
+        json.append("]}")
+        val zip = ZipOutputStream(out)
+        zip.putNextEntry(ZipEntry("photo.jpg"))
+        zip.write(photo)
+        zip.closeEntry()
+        zip.putNextEntry(ZipEntry("bloc.json"))
+        zip.write(json.toString().toByteArray(Charsets.UTF_8))
+        zip.closeEntry()
+        zip.finish()
+    }
+
+    fun read(input: InputStream): Content {
+        var photo: ByteArray? = null
+        var json: ByteArray? = null
+        try {
+            val zip = ZipInputStream(input)
+            // Rien d'autre que ces deux entrées n'est gardé ni écrit sur disque. Ce qui les précède est
+            // décompressé pour être sauté : on le borne aussi, contre une archive piégée qui occuperait le téléphone.
+            var entries = 0
+            var skipped = 0
+            while (photo == null || json == null) {
+                val e = zip.nextEntry ?: break
+                if (++entries > MAX_ENTRIES) throw Invalid(NOT_A_BLOC)
+                when {
+                    e.name == "photo.jpg" && photo == null -> photo = capped(zip, MAX_PHOTO)
+                    e.name == "bloc.json" && json == null -> json = capped(zip, MAX_JSON)
+                    else -> skipped += capped(zip, MAX_SKIPPED - skipped).size
+                }
+            }
+        } catch (e: Invalid) {
+            throw e
+        } catch (e: Exception) {
+            throw Invalid(NOT_A_BLOC)
+        }
+        if (photo == null || json == null) throw Invalid(NOT_A_BLOC)
+        val root = try {
+            Json(String(json, Charsets.UTF_8)).parse() as? Map<*, *>
+        } catch (e: Exception) {
+            null
+        } ?: throw Invalid(NOT_A_BLOC)
+
+        val format = (root["format"] as? Double) ?: throw Invalid(NOT_A_BLOC)
+        if (format > FORMAT) throw Invalid("Ce bloc vient d'une version plus récente de Flashboard : mettez l'application à jour")
+        if (format < 1 || format != Math.floor(format)) throw Invalid(NOT_A_BLOC)
+        val w = dimension(root["width"])
+        val h = dimension(root["height"])
+        val list = root["holds"] as? List<*> ?: throw Invalid(NOT_A_BLOC)
+        if (list.size > MAX_HOLDS) throw Invalid(NOT_A_BLOC)
+        val holds = list.map { item ->
+            val m = item as? Map<*, *> ?: throw Invalid(NOT_A_BLOC)
+            val role = Role.values().firstOrNull { it.name == m["role"] } ?: throw Invalid(NOT_A_BLOC)
+            val raw = m["points"] as? List<*> ?: throw Invalid(NOT_A_BLOC)
+            if (raw.size % 2 != 0 || raw.size < 6 || raw.size > MAX_POINTS) throw Invalid(NOT_A_BLOC)
+            val pts = FloatArray(raw.size) {
+                val v = (raw[it] as? Double)?.takeIf { d -> d.isFinite() } ?: throw Invalid(NOT_A_BLOC)
+                v.toFloat().coerceIn(0f, (if (it % 2 == 0) w else h).toFloat())
+            }
+            Entry(role, pts)
+        }
+        return Content(photo, w, h, holds)
+    }
+
+    private const val NOT_A_BLOC = "Ce fichier n'est pas un bloc Flashboard"
+
+    private fun dimension(v: Any?): Int {
+        val d = v as? Double ?: throw Invalid(NOT_A_BLOC)
+        if (d < 1 || d != Math.floor(d)) throw Invalid(NOT_A_BLOC)
+        if (d > MAX_FILE_SIDE) throw Invalid("Ce bloc contient une photo trop grande")
+        if (d < MIN_SIDE) throw Invalid(NOT_A_BLOC)
+        return d.toInt()
+    }
+
+    /** Les points d'une prise ramenés à une photo réduite du facteur `f`. */
+    fun scaled(points: FloatArray, f: Float) = if (f == 1f) points else FloatArray(points.size) { points[it] * f }
+
+    private fun capped(s: InputStream, max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        while (true) {
+            val n = s.read(buf)
+            if (n < 0) break
+            if (out.size() + n > max) throw Invalid(NOT_A_BLOC)
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** Lecteur JSON minimal : objets, tableaux, chaînes, nombres (Double), booléens, null. */
+    private class Json(val s: String) {
+        var i = 0
+
+        fun parse(): Any? {
+            val v = value(0)
+            ws()
+            if (i != s.length) fail()
+            return v
+        }
+
+        fun fail(): Nothing = throw IllegalArgumentException("JSON invalide")
+
+        fun ws() {
+            while (i < s.length && s[i] in " \t\r\n") i++
+        }
+
+        fun value(depth: Int): Any? {
+            if (depth > 16) fail()
+            ws()
+            if (i >= s.length) fail()
+            return when (s[i]) {
+                '{' -> obj(depth)
+                '[' -> arr(depth)
+                '"' -> string()
+                't' -> literal("true", true)
+                'f' -> literal("false", false)
+                'n' -> literal("null", null)
+                else -> number()
+            }
+        }
+
+        fun obj(depth: Int): Map<String, Any?> {
+            expect('{')
+            val m = HashMap<String, Any?>()
+            ws()
+            if (peek('}')) return m
+            while (true) {
+                ws()
+                val k = string()
+                ws()
+                expect(':')
+                m[k] = value(depth + 1)
+                ws()
+                if (peek('}')) return m
+                expect(',')
+            }
+        }
+
+        fun arr(depth: Int): List<Any?> {
+            expect('[')
+            val l = ArrayList<Any?>()
+            ws()
+            if (peek(']')) return l
+            while (true) {
+                l.add(value(depth + 1))
+                ws()
+                if (peek(']')) return l
+                expect(',')
+            }
+        }
+
+        fun peek(c: Char): Boolean {
+            if (i < s.length && s[i] == c) {
+                i++
+                return true
+            }
+            return false
+        }
+
+        fun expect(c: Char) {
+            if (!peek(c)) fail()
+        }
+
+        fun literal(word: String, v: Any?): Any? {
+            if (!s.startsWith(word, i)) fail()
+            i += word.length
+            return v
+        }
+
+        fun number(): Double {
+            val start = i
+            while (i < s.length && s[i] in "+-0123456789.eE") i++
+            if (start == i) fail()
+            return s.substring(start, i).toDouble()
+        }
+
+        fun string(): String {
+            expect('"')
+            val b = StringBuilder()
+            while (true) {
+                if (i >= s.length) fail()
+                val c = s[i++]
+                when {
+                    c == '"' -> return b.toString()
+                    c == '\\' -> {
+                        if (i >= s.length) fail()
+                        when (val e = s[i++]) {
+                            '"', '\\', '/' -> b.append(e)
+                            'b' -> b.append('\b')
+                            'f' -> b.append('\u000c')
+                            'n' -> b.append('\n')
+                            'r' -> b.append('\r')
+                            't' -> b.append('\t')
+                            'u' -> {
+                                if (i + 4 > s.length) fail()
+                                b.append(s.substring(i, i + 4).toInt(16).toChar())
+                                i += 4
+                            }
+                            else -> fail()
+                        }
+                    }
+                    else -> b.append(c)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+Flashboard sert à composer un bloc sur un mur d'escalade chargé de prises (spray wall), à la manière d'un pan connecté, mais à partir d'une simple photo.
+
+<b>Comment ça marche</b>
+<ul>
+<li>Photographiez le mur, ou choisissez une photo.</li>
+<li>Touchez une prise : son contour est détecté et tracé.</li>
+<li>Donnez-lui un rôle : départ (vert), prise (bleu), pied (jaune), fin (rouge).</li>
+<li>Corrigez si besoin : autre contour, fusion de deux détections, retrait.</li>
+<li>Passez en lecture pour parcourir la photo sans rien modifier.</li>
+</ul>
+
+<b>Partager et conserver</b>
+<ul>
+<li>Exportez le bloc en image, à envoyer telle quelle.</li>
+<li>Exportez-le en fichier .fb (la photo et les contours) : un autre téléphone peut le rouvrir, le modifier et le repartager.</li>
+</ul>
+
+<b>Tout se passe sur le téléphone</b>
+La détection des prises utilise un modèle embarqué (MobileSAM). L'application ne demande aucune permission, ne se connecte pas à internet et n'envoie aucune photo.
+
+Version bêta.
