@@ -286,7 +286,7 @@ class WallView(ctx: Context) : View(ctx) {
         val p = photo
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             drag = null
-            if (reading || p == null || cloth.unfolding || !matrix.invert(inverse)) return false
+            if (p == null || cloth.unfolding || !matrix.invert(inverse)) return false   // en lecture aussi : un autocollant se touche toujours
             point[0] = e.x
             point[1] = e.y
             inverse.mapPoints(point)

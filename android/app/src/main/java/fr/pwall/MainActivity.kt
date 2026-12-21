@@ -1185,8 +1185,9 @@ class MainActivity : ComponentActivity() {
         override val meta get() = this@MainActivity.meta
         override fun isPlaced(kind: StickerKind) = stickers.any { it.kind == kind }
         override fun setMeta(meta: BlocMeta) {
+            val old = this@MainActivity.meta
             this@MainActivity.meta = meta
-            wall.showStickers(stickers, meta)
+            setStickers(anchorLeft(stickers, old, meta))
         }
         override fun place(kind: StickerKind) {
             val bmp = photo ?: return
@@ -1195,6 +1196,23 @@ class MainActivity : ComponentActivity() {
         }
         override fun unplace(kind: StickerKind) {
             if (isPlaced(kind)) setStickers(stickers.filter { it.kind != kind })
+        }
+    }
+
+    /** Un autocollant dont le texte change garde son bord gauche en place : il s'allonge vers la droite, pas des deux côtés. */
+    private fun anchorLeft(list: List<Sticker>, old: BlocMeta, new: BlocMeta): List<Sticker> {
+        val bmp = photo ?: return list
+        val u = StickerPainter.stickerUnit(bmp.width, bmp.height)
+        return list.map { s ->
+            val after = stickerContent(s.kind, new)?.let { stickerPainter.size(it, s.compact).w } ?: return@map s
+            val before = stickerContent(s.kind, old)?.let { stickerPainter.size(it, s.compact).w } ?: StickerPainter.EMPTY_WIDTH
+            if (after == before) return@map s
+            val d = (after - before) / 2 * s.scale * u
+            val r = Math.toRadians(s.rotation.toDouble())
+            s.copy(
+                x = (s.x + (d * kotlin.math.cos(r) / bmp.width).toFloat()).coerceIn(0f, 1f),
+                y = (s.y + (d * kotlin.math.sin(r) / bmp.height).toFloat()).coerceIn(0f, 1f),
+            )
         }
     }
 

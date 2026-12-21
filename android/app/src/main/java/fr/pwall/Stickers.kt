@@ -257,9 +257,11 @@ class StickerPainter(private val ctx: Context) {
          * Où poser un autocollant neuf : le nom en haut à gauche, la cotation dessous, les règles et le texte libre empilés
          * depuis le bas à droite, sur le premier emplacement qu'aucun autocollant n'occupe.
          */
+        const val EMPTY_WIDTH = 100f   // largeur supposée d'un autocollant posé avant d'avoir son texte
+
         fun defaultPlace(painter: StickerPainter, kind: StickerKind, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): Sticker {
             val u = stickerUnit(photoW, photoH)
-            val mine = stickerContent(kind, meta)?.let { painter.size(it, false) } ?: Size(100f, 36f)
+            val mine = stickerContent(kind, meta)?.let { painter.size(it, false) } ?: Size(EMPTY_WIDTH, 36f)
             fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f))
             val pw = photoW / u
             val ph = photoH / u
