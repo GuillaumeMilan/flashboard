@@ -73,6 +73,10 @@ class MainActivity : ComponentActivity() {
     private var uiSelected: Contour? = null
     private var merging = false
     private var meta = BlocMeta()   // nom, cotation, règles du bloc en cours
+    private var stickers: List<Sticker> = emptyList()   // où elles figurent sur la photo ; `meta` dit ce qu'elles montrent
+    private val stickerPainter by lazy { StickerPainter(this) }
+    private val sheets by lazy { StickerSheets(this, stickerHost) }
+    private lateinit var stickerPill: View
     private var reading = false
     private lateinit var actions: View
     private lateinit var altPill: View
@@ -122,7 +126,12 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = Palette.BG
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        wall = WallView(this).apply { onTap = ::touch }
+        wall = WallView(this).apply {
+            onTap = ::touch
+            onStickerTap = ::tapSticker
+            onStickerChange = { s -> setStickers(stickers.filter { it.kind != s.kind } + s) }   // le dernier touché passe devant
+            onStickerTrash = ::trashSticker
+        }
         welcome = welcomeScreen()
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(Palette.BG)
@@ -274,18 +283,20 @@ class MainActivity : ComponentActivity() {
     private fun actionRow() = LinearLayout(this).apply {
         actions = this
         val raised = { shape(Palette.RAISED, dpf(22f)) }
-        val undo = pill("Annuler", R.drawable.ic_undo, raised(), 44, 13f) { undo() }
+        val undo = pill("Annuler", R.drawable.ic_undo, raised(), 44, 13f) { undo() }.apply { setPadding(dp(8), 0, dp(8), 0) }
         undoText = undo.getChildAt(1) as TextView
         addView(undo, params(0, MATCH_PARENT, 1f))
         altPill = pill("Autre contour", 0, raised(), 44, 13f) { otherContour() }
         addView(altPill, params(0, MATCH_PARENT, 1f, start = dp(8)))
         mergePill = pill("Fusionner", 0, raised(), 44, 13f) { setMerging(!merging) }
         addView(mergePill, params(0, MATCH_PARENT, 1f, start = dp(8)))
-        clearPill = pill("Effacer", R.drawable.ic_delete, raised(), 44, 13f) { confirmClear() }
+        clearPill = pill("Effacer", R.drawable.ic_delete, raised(), 44, 13f) { confirmClear() }.apply { setPadding(dp(8), 0, dp(8), 0) }
         addView(clearPill, params(0, MATCH_PARENT, 1f, start = dp(8)))
+        stickerPill = pill("Autocollants", R.drawable.ic_sticker, raised(), 44, 13f) { sheets.tray() }.apply { setPadding(dp(8), 0, dp(8), 0) }
+        addView(stickerPill, params(0, MATCH_PARENT, 1.4f, start = dp(8)))
     }
 
-    /** Sans sélection : Annuler et Effacer. Avec une prise sélectionnée : Retirer, Autre contour et Fusionner. */
+    /** Sans sélection : Annuler, Effacer et Autocollants. Avec une prise sélectionnée : Retirer, Autre contour et Fusionner. */
     private fun styleActions() {
         val sel = uiSelected != null
         actions.visibility = if (reading) View.INVISIBLE else View.VISIBLE   // invisible : la hauteur du panneau ne bouge pas
@@ -293,6 +304,7 @@ class MainActivity : ComponentActivity() {
         altPill.visibility = if (sel) View.VISIBLE else View.GONE
         mergePill.visibility = if (sel) View.VISIBLE else View.GONE
         clearPill.visibility = if (sel) View.GONE else View.VISIBLE
+        stickerPill.visibility = if (sel) View.GONE else View.VISIBLE
         if (!sel) merging = false
         val r = dpf(22f)
         mergePill.background = ripple(
@@ -374,7 +386,7 @@ class MainActivity : ComponentActivity() {
 
     /** Retour à l'accueil, après confirmation si un bloc est en cours. */
     private fun leave() {
-        if (uiContours.isEmpty()) return showWelcome()
+        if (uiContours.isEmpty() && meta.isEmpty) return showWelcome()
         AlertDialog.Builder(this)
             .setTitle("Quitter ce bloc ?")
             .setMessage("Les prises choisies seront perdues.")
@@ -392,6 +404,8 @@ class MainActivity : ComponentActivity() {
         uiSelected = null
         selectedRole = null
         meta = BlocMeta()
+        sheets.dismiss()
+        setStickers(emptyList())
         merging = false
         reading = false
         wall.setReading(false, animate = false)
@@ -579,6 +593,8 @@ class MainActivity : ComponentActivity() {
         uiSelected = null
         selectedRole = null
         meta = BlocMeta()
+        sheets.dismiss()
+        setStickers(emptyList())
         reading = false
         wall.setReading(false, animate = false)
         styleChips()
@@ -923,18 +939,19 @@ class MainActivity : ComponentActivity() {
     private fun blocName() = "bloc-${LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE)}.fb"
 
     /** Sur le fil de travail : le bloc au format .fb, la photo propre et les contours. */
-    private fun writeBloc(bmp: Bitmap, meta: BlocMeta, out: OutputStream) {
+    private fun writeBloc(bmp: Bitmap, meta: BlocMeta, stickers: List<Sticker>, out: OutputStream) {
         val jpeg = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
-        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) }, meta)
+        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) }, meta, stickers)
     }
 
     /** Le .fb partagé : un autre téléphone peut rouvrir et modifier le bloc. */
     private fun shareBloc() {
         val bmp = photo ?: return hint("Ajoutez une photo avant de partager")
         val saved = meta
+        val placed = stickers
         submit {
             val file = File(File(cacheDir, "photos").apply { mkdirs() }, "bloc.fb")
-            file.outputStream().use { writeBloc(bmp, saved, it) }
+            file.outputStream().use { writeBloc(bmp, saved, placed, it) }
             send(file, BLOC_MIME)
         }
     }
@@ -943,9 +960,10 @@ class MainActivity : ComponentActivity() {
     private fun saveBloc(uri: Uri) {
         val bmp = photo ?: return hint("Ajoutez une photo avant d'enregistrer")
         val saved = meta
+        val placed = stickers
         submit {
             try {
-                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, saved, it) }
+                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, saved, placed, it) }
                 notify("Bloc enregistré")
             } catch (e: Exception) {
                 notify("Enregistrement impossible")
@@ -1021,6 +1039,7 @@ class MainActivity : ComponentActivity() {
                 if (isDestroyed) return@runOnUiThread
                 setPhoto(bmp)
                 meta = content.meta
+                setStickers(content.stickers)
                 submit {
                     for (e in content.holds) {
                         val pts = BlocFile.scaled(e.points, f)
@@ -1160,7 +1179,53 @@ class MainActivity : ComponentActivity() {
         return Contour(pts, splinePath(pts))
     }
 
+    // ---- Autocollants ----
+
+    private val stickerHost = object : StickerHost {
+        override val meta get() = this@MainActivity.meta
+        override fun isPlaced(kind: StickerKind) = stickers.any { it.kind == kind }
+        override fun setMeta(meta: BlocMeta) {
+            this@MainActivity.meta = meta
+            wall.showStickers(stickers, meta)
+        }
+        override fun place(kind: StickerKind) {
+            val bmp = photo ?: return
+            if (isPlaced(kind)) return
+            setStickers(stickers + StickerPainter.defaultPlace(stickerPainter, kind, meta, stickers, bmp.width, bmp.height))
+        }
+        override fun unplace(kind: StickerKind) {
+            if (isPlaced(kind)) setStickers(stickers.filter { it.kind != kind })
+        }
+    }
+
+    private fun setStickers(list: List<Sticker>) {
+        stickers = list
+        wall.showStickers(list, meta)
+    }
+
+    /** Un toucher sur le nom, la cotation ou le texte libre ouvre sa feuille ; sur une règle, il la réduit à son icône ou la déplie. */
+    private fun tapSticker(s: Sticker) = when (s.kind) {
+        StickerKind.Name -> sheets.name()
+        StickerKind.Grade -> sheets.grade()
+        StickerKind.Note -> sheets.note()
+        is StickerKind.OfRule -> setStickers(stickers.map { if (it.kind == s.kind) it.copy(compact = !it.compact) else it })
+    }
+
+    /**
+     * Lâché sur la corbeille : le nom et la cotation quittent la photo mais restent dans le bloc (la galerie en aura besoin) ;
+     * une règle ou le texte libre quittent le bloc, car une règle qui s'applique sans figurer sur l'image tromperait.
+     */
+    private fun trashSticker(s: Sticker) {
+        when (val k = s.kind) {
+            is StickerKind.OfRule -> meta = meta.withoutRule(k.rule)
+            StickerKind.Note -> meta = meta.copy(note = "")
+            else -> {}
+        }
+        setStickers(stickers.filter { it.kind != s.kind })
+    }
+
     override fun onDestroy() {
+        sheets.dismiss()
         super.onDestroy()
         try {
             worker.execute { runCatching { sam?.close() }; sam = null }
