@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Grille de 24, trait de 2, bouts ronds : la teinte vient de l'appelant. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group android:translateX="-1.5" android:translateY="1.5">
+    <path
+        android:pathData="M5,5 h5.5 v3.2 c0,1.6 1,2.8 2.6,3.3 l3.6,1.1 c1.9,0.6 3.3,2 3.3,3.6 c0,1 -0.8,1.8 -1.8,1.8 H7.5 A2.5,2.5 0 0 1 5,15.5 z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    </group>
+    <path
+        android:pathData="M19,2.5 v6 M16,5.5 h6"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
