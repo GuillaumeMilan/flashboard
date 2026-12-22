@@ -13,8 +13,8 @@ android {
         applicationId = "fr.syziel.flashboard"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.3.1-dev4"
+        versionCode = 14
+        versionName = "0.3.1-dev5"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Deux clés fixes, gardées dans keystore/ avec leur mot de passe (keystore.properties), hors du dépôt : sans elles
