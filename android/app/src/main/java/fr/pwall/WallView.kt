@@ -25,6 +25,7 @@ import android.view.ViewConfiguration
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -120,6 +121,10 @@ class WallView(ctx: Context) : View(ctx) {
     private val trashFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trashBand = Paint()
     private val trashIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_delete)!!.mutate()
+    private val guideLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val guidePath = Path()
+    private val body = Path()
+    private val turn = Matrix()
     private var veilLevel = 1f      // 1 : voile et prises éclairées (édition), 0 : photo nue (lecture)
 
     private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -162,6 +167,10 @@ class WallView(ctx: Context) : View(ctx) {
         var shownAt = 0L   // apparition de la corbeille, pour son fondu
         var baseX = 0f; var baseY = 0f; var baseScale = 1f; var baseRotation = 0f   // centre en pixels photo
         var baseCx = 0f; var baseCy = 0f; var baseDist = 0f; var baseAngle = 0f    // doigts, en pixels écran
+        var turning = false   // deux doigts posés
+        var lastX = 0f; var lastY = 0f; var lastTime = 0L; var speed = 0f   // vitesse des doigts, en dp/s
+        var guides: List<Guide> = emptyList()
+        var catches: Set<Catch> = emptySet()
         val active get() = moved || pinched
     }
 
@@ -256,7 +265,7 @@ class WallView(ctx: Context) : View(ctx) {
                 val v = rnd(Fx.BURST_SPEED) * density
                 matrix.mapPoints(point)
                 val rgb = if (Math.random() < Fx.BURST_WHITE) Palette.SURFACE else color
-                particles.emit(point[0], point[1], kotlin.math.cos(ang) * v, sin(ang) * v, rgb)
+                particles.emit(point[0], point[1], cos(ang) * v, sin(ang) * v, rgb)
             }
         }
         kick()
@@ -316,7 +325,7 @@ class WallView(ctx: Context) : View(ctx) {
             for (s in stickers.asReversed()) {
                 val content = stickerContent(s.kind, stickerMeta) ?: continue
                 if (!painter.hit(content, s, p.width, p.height, view, density, area, point[0], point[1])) continue
-                drag = Drag(s, content).also { rebase(it, e, -1, p) }
+                drag = Drag(s, content).also { rebase(it, e, -1, p); it.lastTime = e.eventTime }
                 parent?.requestDisallowInterceptTouchEvent(true)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
@@ -343,9 +352,7 @@ class WallView(ctx: Context) : View(ctx) {
                         onStickerTap?.invoke(d.start)
                     }
                     d.hot -> onStickerTrash?.invoke(d.start)
-                    else -> onStickerChange?.invoke(s.copy(
-                        x = s.x.coerceIn(0f, 1f), y = s.y.coerceIn(0f, 1f), rotation = if (abs(s.rotation) < SNAP_DEGREES) 0f else s.rotation,
-                    ))
+                    else -> onStickerChange?.invoke(s.copy(x = s.x.coerceIn(0f, 1f), y = s.y.coerceIn(0f, 1f)))
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -371,6 +378,9 @@ class WallView(ctx: Context) : View(ctx) {
         d.baseScale = d.current.scale
         d.baseRotation = d.current.rotation
         d.baseDist = 0f
+        d.turning = f.size == 2
+        d.lastX = d.baseCx   // le milieu des doigts saute quand leur nombre change : ce n'est pas un mouvement
+        d.lastY = d.baseCy
         if (f.size == 2) {
             val dx = e.getX(f[1]) - e.getX(f[0])
             val dy = e.getY(f[1]) - e.getY(f[0])
@@ -385,6 +395,13 @@ class WallView(ctx: Context) : View(ctx) {
         if (f.isEmpty()) return
         val cx = f.map { e.getX(it) }.average().toFloat()
         val cy = f.map { e.getY(it) }.average().toFloat()
+        if (e.eventTime > d.lastTime) {
+            val v = hypot(cx - d.lastX, cy - d.lastY) / density / (e.eventTime - d.lastTime) * 1000f
+            d.speed = d.speed * 0.6f + v * 0.4f
+            d.lastTime = e.eventTime
+        }
+        d.lastX = cx
+        d.lastY = cy
         if (!d.active) {
             if (hypot(cx - d.baseCx, cy - d.baseCy) < slop) return
             d.moved = true
@@ -397,7 +414,7 @@ class WallView(ctx: Context) : View(ctx) {
             val dx = e.getX(f[1]) - e.getX(f[0])
             val dy = e.getY(f[1]) - e.getY(f[0])
             scale = (d.baseScale * hypot(dx, dy) / d.baseDist).coerceIn(Sticker.MIN_SCALE, Sticker.MAX_SCALE)
-            rotation = Sticker.turn(d.baseRotation + Math.toDegrees(atan2(dy, dx).toDouble()).toFloat() - d.baseAngle)
+            rotation = StickerLayout.snapRotation(Sticker.turn(d.baseRotation + Math.toDegrees(atan2(dy, dx).toDouble()).toFloat() - d.baseAngle))
         }
         d.current = d.start.copy(
             x = (d.baseX + (cx - d.baseCx) / view) / p.width, y = (d.baseY + (cy - d.baseCy) / view) / p.height,
@@ -406,6 +423,30 @@ class WallView(ctx: Context) : View(ctx) {
         val hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
         if (hot != d.hot) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // une vibration à l'entrée et à la sortie
         d.hot = hot
+        snapDrag(d, p, view)
+    }
+
+    /** Le placement libre : l'autocollant accroche aux repères, sauf sur la corbeille ou quand il va vite. */
+    private fun snapDrag(d: Drag, p: Bitmap, view: Float) {
+        var catches = emptySet<Catch>()
+        d.guides = emptyList()
+        if (!d.hot && d.speed <= SNAP_SPEED) {
+            val layout = painter.layout(stickerMeta, p.width, p.height)
+            val unit = StickerPainter.stickerUnit(p.width, p.height)
+            val held = d.current
+            val snap = layout.snap(held, stickers.filter { it.kind != held.kind }, SNAP_REACH * density / (view * unit))
+            d.current = held.copy(x = held.x + snap.dx / layout.width, y = held.y + snap.dy / layout.height)
+            d.guides = snap.guides
+            catches = snap.catches
+            val box = layout.box(d.current)
+            if (d.turning && d.current.rotation % 90f == 0f && box != null) {
+                val half = (painter.size(d.content).w * d.current.scale) / 2 + TURN_OVERHANG
+                d.guides = d.guides + Guide.Turn(box.mid(0), box.mid(1), d.current.rotation, half)
+                catches = catches + Catch(CatchType.TURN, at = d.current.rotation)
+            }
+        }
+        if (!d.catches.containsAll(catches)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        d.catches = catches
     }
 
     private fun trashX() = width / 2f
@@ -466,6 +507,7 @@ class WallView(ctx: Context) : View(ctx) {
 
     override fun onDraw(canvas: Canvas) {
         paint(canvas, matrix, density, true)
+        drawGuides(canvas)
         drawTrash(canvas)
     }
 
@@ -516,6 +558,73 @@ class WallView(ctx: Context) : View(ctx) {
             painter.draw(c, held.content, s, s.x * p.width, s.y * p.height, unit, view, stickerStyle, lift, if (held.hot) 0.55f else 1f)
         }
         c.restore()
+    }
+
+    /**
+     * Les repères, en coordonnées écran pour garder leur épaisseur à tout zoom : un trait clair sur un liseré sombre,
+     * qui passe derrière le corps des autocollants et ne barre ainsi ni texte ni icône.
+     */
+    private fun drawGuides(c: Canvas) {
+        val d = drag ?: return
+        val p = photo ?: return
+        if (d.guides.isEmpty() || cloth.unfolding) return
+        matrix.getValues(values)
+        val view = values[Matrix.MSCALE_X]
+        val unit = StickerPainter.stickerUnit(p.width, p.height)
+        val k = view * unit   // pixels écran par dp d'autocollant
+        val tx = values[Matrix.MTRANS_X]
+        val ty = values[Matrix.MTRANS_Y]
+        fun x(v: Float) = (tx + v * k).roundToInt().toFloat()
+        fun y(v: Float) = (ty + v * k).roundToInt().toFloat()
+        val saved = c.save()
+        c.clipRect(tx, ty, tx + p.width * view, ty + p.height * view)
+        for (s in stickers) {
+            val shown = if (s.kind == d.current.kind) d.current else s
+            val content = stickerContent(shown.kind, stickerMeta) ?: continue
+            val size = painter.size(content)
+            val w = size.w * shown.scale * k - GUIDE_INSET * density
+            val h = size.h * shown.scale * k - GUIDE_INSET * density
+            val r = if (shown.kind is StickerKind.OfRule) h / 2 else StickerSpec.RADIUS * shown.scale * k
+            body.rewind()
+            body.addRoundRect(-w / 2, -h / 2, w / 2, h / 2, r, r, Path.Direction.CW)
+            turn.setRotate(shown.rotation)
+            turn.postTranslate(tx + shown.x * p.width * view, ty + shown.y * p.height * view)
+            body.transform(turn)
+            c.clipOutPath(body)
+        }
+        guidePath.rewind()
+        fun line(x0: Float, y0: Float, x1: Float, y1: Float) {
+            guidePath.moveTo(x0, y0)
+            guidePath.lineTo(x1, y1)
+        }
+        val tick = STEP_TICK * density
+        for (g in d.guides) when (g) {
+            is Guide.Line -> if (g.axis == 0) line(x(g.pos), y(g.from), x(g.pos), y(g.to)) else line(x(g.from), y(g.pos), x(g.to), y(g.pos))
+            is Guide.Step -> if (g.axis == 0) {
+                line(x(g.from), y(g.at), x(g.to), y(g.at))
+                for (v in floatArrayOf(g.from, g.to)) line(x(v), y(g.at) - tick, x(v), y(g.at) + tick)
+            } else {
+                line(x(g.at), y(g.from), x(g.at), y(g.to))
+                for (v in floatArrayOf(g.from, g.to)) line(x(g.at) - tick, y(v), x(g.at) + tick, y(v))
+            }
+            is Guide.Turn -> {
+                val a = Math.toRadians(g.angle.toDouble())
+                val dx = (cos(a) * g.half).toFloat()
+                val dy = (sin(a) * g.half).toFloat()
+                line(tx + (g.x - dx) * k, ty + (g.y - dy) * k, tx + (g.x + dx) * k, ty + (g.y + dy) * k)
+            }
+        }
+        strokeGuide(c, guidePath)
+        c.restoreToCount(saved)
+    }
+
+    private fun strokeGuide(c: Canvas, path: Path) {
+        guideLine.color = GUIDE_EDGE
+        guideLine.strokeWidth = 3 * density
+        c.drawPath(path, guideLine)
+        guideLine.color = Palette.SURFACE
+        guideLine.strokeWidth = density
+        c.drawPath(path, guideLine)
     }
 
     /**
@@ -623,7 +732,12 @@ class WallView(ctx: Context) : View(ctx) {
         const val MIN_ZOOM = 0.8f
         const val MAX_ZOOM = 12f
         private const val LIFT = 1.06f           // un autocollant tenu au doigt grossit un peu
-        private const val SNAP_DEGREES = 4f      // en deçà, une rotation revient à l'horizontale
+        private const val SNAP_REACH = 6f        // dp d'écran : accroche aux repères sous le doigt, quel que soit le zoom
+        private const val SNAP_SPEED = 800f      // dp/s : plus vite, rien n'accroche
+        private const val TURN_OVERHANG = 16f    // dp d'autocollant
+        private const val STEP_TICK = 4f         // dp
+        private const val GUIDE_INSET = 3f       // dp rentrés dans le corps : un trait le long d'un bord reste entier
+        private const val GUIDE_EDGE = 0x73000000
         private const val TRASH_SIZE = 48f       // dp
         private const val TRASH_BAND = 132f      // dp, hauteur du bandeau
         private const val TRASH_FADE_MS = Motion.FAST.toFloat()
