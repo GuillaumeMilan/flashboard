@@ -93,6 +93,7 @@ class WallView(ctx: Context) : View(ctx) {
     private var running = false
     private val tick = Runnable { frame() }
     private var busy = false
+    private var sheenWanted = false
     private var busyUntil = 0f
     private var analysing = false
     private var analysisX = 0f
@@ -220,6 +221,7 @@ class WallView(ctx: Context) : View(ctx) {
     private fun veilTarget() = if (reading) 0f else 1f
 
     fun setBusy(busy: Boolean) {
+        if (busy) sheenWanted = !analysing   // décidé au début du travail : pas de reflet pour l'analyse d'un toucher
         this.busy = busy
         if (busy) kick()
     }
@@ -487,7 +489,8 @@ class WallView(ctx: Context) : View(ctx) {
             drawStickers(c, p, m)
         }
         if (!fx) return
-        if (isBusy()) drawSheen(c)
+        // Le reflet coloré accompagne un travail long (arrivée de la photo, image exportée) ; pour un toucher, les particules suffisent.
+        if ((busy && sheenWanted) || time < busyUntil) drawSheen(c)
         particles.draw(c)
         drawRing(c)
     }
