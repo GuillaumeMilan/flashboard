@@ -1,0 +1,3 @@
+Autocollants plus faciles à ranger : ils s'accrochent aux marges, aux coins, au centre de la photo et aux autres autocollants, avec des traits de repère.
+Les quatre coins de la photo rangent tout seuls ce qu'on y lâche : nom, cotation, texte, puis la rangée de règles.
+La rotation se remet droite pendant le geste. La corbeille ne supprime qu'un autocollant lâché sur son icône.

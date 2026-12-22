@@ -1,0 +1,3 @@
+Stickers are easier to arrange: they snap to the margins, the corners, the centre of the photo and to each other, with guide lines.
+The four corners of the photo tidy up whatever you drop there: name, grade, text, then the row of rules.
+Rotation straightens during the gesture. The trash only removes a sticker dropped on its icon.
