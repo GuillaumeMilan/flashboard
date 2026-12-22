@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
             onTap = ::touch
             onStickerTap = { cycleStickerStyle() }
             onStickerLongPress = ::editSticker
-            onStickerChange = { s -> setStickers(stickers.filter { it.kind != s.kind } + s) }   // le dernier touché passe devant
+            onStickersChange = ::setStickers
             onStickerTrash = ::trashSticker
         }
         welcome = welcomeScreen()
@@ -1048,7 +1048,8 @@ class MainActivity : ComponentActivity() {
                 setPhoto(bmp)
                 meta = content.meta
                 stickerStyle = content.stickerStyle
-                setStickers(content.stickers)
+                // Le rangement n'est pas dans le fichier : il se relit sur les positions.
+                setStickers(stickerPainter.layout(meta, bmp.width, bmp.height).deduce(content.stickers))
                 submit {
                     for (e in content.holds) {
                         val pts = BlocFile.scaled(e.points, f)
@@ -1201,8 +1202,9 @@ class MainActivity : ComponentActivity() {
         override fun place(kind: StickerKind) {
             val bmp = photo ?: return
             if (isPlaced(kind)) return
-            val others = if (kind is StickerKind.OfRule) StickerPainter.liftNote(stickerPainter, meta, stickers, bmp.width, bmp.height) else stickers
-            setStickers(others + StickerPainter.defaultPlace(stickerPainter, kind, meta, others, bmp.width, bmp.height))
+            val dock = stickerPainter.layout(meta, bmp.width, bmp.height).defaultDock(kind, stickers)
+            // Rangé d'emblée : sa position vient de la pile, dans `setStickers`.
+            setStickers(stickers + Sticker(kind, 0.5f, 0.5f, compact = kind is StickerKind.OfRule, dock = dock))
         }
         override fun unplace(kind: StickerKind) {
             if (isPlaced(kind)) setStickers(stickers.filter { it.kind != kind })
@@ -1230,9 +1232,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Toute liste passe par ici : les piles des coins suivent ce qui est ajouté, retiré ou réécrit. */
     private fun setStickers(list: List<Sticker>) {
-        stickers = list
-        wall.showStickers(list, meta, stickerStyle)
+        stickers = photo?.let { stickerPainter.layout(meta, it.width, it.height).arrange(list).first } ?: list
+        wall.showStickers(stickers, meta, stickerStyle)
         // Le premier autocollant posé (ou le dernier retiré) change ce que l'indication enseigne.
         if (hintView.text.toString().let { it == IDLE_HINT || it == STICKER_HINT }) hintView.text = contextHint()
     }

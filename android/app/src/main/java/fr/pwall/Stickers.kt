@@ -246,54 +246,10 @@ class StickerPainter(private val ctx: Context) {
         private const val BLEED = 32f   // ce que l'ombre dépasse de l'autocollant, pour le calque de transparence
         private const val HUGE = 0.4f
         private const val UNIT_DIV = 380f
-        private const val STEP = StickerSpec.H + StickerSpec.GAP
 
         /** Pixels de photo par dp d'autocollant. */
         fun stickerUnit(photoW: Int, photoH: Int) = min(photoW, photoH) / UNIT_DIV
 
         const val EMPTY_WIDTH = 100f   // largeur supposée d'un autocollant posé avant d'avoir son texte
-
-        /**
-         * Où poser un autocollant neuf : le nom en haut à gauche, la cotation dessous ; les règles en rangée depuis le
-         * bas à droite, le texte libre au-dessus d'elles ; chaque fois sur le premier emplacement libre.
-         */
-        fun defaultPlace(painter: StickerPainter, kind: StickerKind, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): Sticker {
-            val u = stickerUnit(photoW, photoH)
-            val rule = kind is StickerKind.OfRule   // une règle se pose en icône seule
-            val mine = stickerContent(kind, meta)?.let { painter.size(it) }
-                ?: Size(EMPTY_WIDTH, if (kind == StickerKind.Note) StickerSpec.H_NOTE else StickerSpec.H)
-            fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f), compact = rule)
-            val pw = photoW / u
-            val ph = photoH / u
-            val m = StickerSpec.MARGIN
-            return when (kind) {
-                StickerKind.Name -> at(m + mine.w / 2, m + mine.h / 2)
-                StickerKind.Grade -> at(m + mine.w / 2, m + (if (placed.any { it.kind == StickerKind.Name }) STEP else 0f) + mine.h / 2)
-                else -> {
-                    val others = placed.mapNotNull { o -> stickerContent(o.kind, meta)?.let { o to painter.size(it) } }
-                    val columns = if (rule) max(1, ((pw - 2 * m + StickerSpec.GAP) / STEP).toInt()) else 1
-                    fun candidate(slot: Int) = at(pw - m - mine.w / 2 - slot % columns * STEP, ph - m - slot / columns * STEP - mine.h / 2)
-                    fun free(cand: Sticker) = others.none { (o, sz) ->
-                        abs(o.x - cand.x) * photoW / u < (sz.w * o.scale + mine.w) / 2 && abs(o.y - cand.y) * photoH / u < (sz.h * o.scale + mine.h) / 2
-                    }
-                    candidate((0 until Sticker.MAX_COUNT * columns).firstOrNull { free(candidate(it)) } ?: 0)
-                }
-            }
-        }
-
-        /** Avant la première règle : le texte libre resté à sa place en bas à droite monte pour laisser la rangée. */
-        fun liftNote(painter: StickerPainter, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): List<Sticker> {
-            if (placed.any { it.kind is StickerKind.OfRule }) return placed
-            val u = stickerUnit(photoW, photoH)
-            return placed.map { s ->
-                val content = if (s.kind == StickerKind.Note) stickerContent(s.kind, meta) else null
-                if (content == null || s.scale != 1f || s.rotation != 0f) return@map s
-                val size = painter.size(content)
-                val right = photoW / u - s.x * photoW / u - size.w / 2
-                val bottom = photoH / u - s.y * photoH / u - size.h / 2
-                if (abs(right - StickerSpec.MARGIN) > 1f || abs(bottom - StickerSpec.MARGIN) > 1f) s
-                else s.copy(y = s.y - STEP * u / photoH)
-            }
-        }
     }
 }

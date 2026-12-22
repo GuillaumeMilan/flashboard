@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
+import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
@@ -26,6 +27,7 @@ import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -42,8 +44,8 @@ class WallView(ctx: Context) : View(ctx) {
     var onStickerTap: ((Sticker) -> Unit)? = null
     /** Un appui long sur un autocollant, sans le bouger. */
     var onStickerLongPress: ((Sticker) -> Unit)? = null
-    /** Un autocollant lâché ailleurs que sur la corbeille : sa nouvelle position, taille et rotation. */
-    var onStickerChange: ((Sticker) -> Unit)? = null
+    /** Un autocollant lâché ailleurs que sur la corbeille : tous les autocollants, à leur nouvelle place. */
+    var onStickersChange: ((List<Sticker>) -> Unit)? = null
     /** Un autocollant lâché sur la corbeille : tel qu'il était avant d'être pris. */
     var onStickerTrash: ((Sticker) -> Unit)? = null
     private var reading = false
@@ -125,6 +127,9 @@ class WallView(ctx: Context) : View(ctx) {
     private val guidePath = Path()
     private val body = Path()
     private val turn = Matrix()
+    private val outline = RectF()
+    // Réarrangement : ce qu'il reste à parcourir à chaque autocollant, en fraction de la photo.
+    private val glide = HashMap<StickerKind, PointF>()
     private var veilLevel = 1f      // 1 : voile et prises éclairées (édition), 0 : photo nue (lecture)
 
     private val scaler = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -169,6 +174,9 @@ class WallView(ctx: Context) : View(ctx) {
         var baseCx = 0f; var baseCy = 0f; var baseDist = 0f; var baseAngle = 0f    // doigts, en pixels écran
         var turning = false   // deux doigts posés
         var lastX = 0f; var lastY = 0f; var lastTime = 0L; var speed = 0f   // vitesse des doigts, en dp/s
+        var preview: List<Sticker>? = null   // les autres tels que la pile les range pendant le geste
+        var corner: Corner? = null
+        var slot: Pair<Float, Float>? = null
         var guides: List<Guide> = emptyList()
         var catches: Set<Catch> = emptySet()
         val active get() = moved || pinched
@@ -176,6 +184,11 @@ class WallView(ctx: Context) : View(ctx) {
 
     /** Les autocollants à montrer, avec ce qu'ils disent (`meta`) et le style du bloc. */
     fun showStickers(list: List<Sticker>, meta: BlocMeta, style: Int) {
+        // Une pile qui se referme ou s'écarte s'anime ; un autocollant dont le texte change, lui, saute à sa place.
+        glideFrom(stickers, list.filter { s ->
+            s.dock != null && stickerContent(s.kind, meta)?.text == stickerContent(s.kind, stickerMeta)?.text
+        })
+        drag?.preview = null
         stickers = list
         stickerMeta = meta
         stickerStyle = style
@@ -187,6 +200,7 @@ class WallView(ctx: Context) : View(ctx) {
     fun setPhoto(bmp: Bitmap) {
         photo = bmp
         drag = null
+        glide.clear()
         photoPaint.shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         fit()
         cloth.reset()
@@ -205,6 +219,7 @@ class WallView(ctx: Context) : View(ctx) {
         shapes = emptyList()
         stickers = emptyList()
         drag = null
+        glide.clear()
         cloth.reset()
         particles.clear()
         busy = false
@@ -345,23 +360,52 @@ class WallView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPress)
                 drag = null
-                val s = d.current
-                when {
-                    !d.active -> {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onStickerTap?.invoke(d.start)
-                    }
-                    d.hot -> onStickerTrash?.invoke(d.start)
-                    else -> onStickerChange?.invoke(s.copy(x = s.x.coerceIn(0f, 1f), y = s.y.coerceIn(0f, 1f)))
-                }
+                release(d, p)
             }
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
                 drag = null
+                glideFrom(d.preview ?: stickers, stickers)
             }
         }
         invalidate()
         return true
+    }
+
+    private fun release(d: Drag, p: Bitmap) {
+        if (!d.active) {
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            onStickerTap?.invoke(d.start)
+            return
+        }
+        val layout = painter.layout(stickerMeta, p.width, p.height)
+        val shown = d.preview ?: stickers
+        val next = if (d.hot) layout.remove(shown, d.start.kind) else layout.release(shown, d.current)
+        glideFrom(shown.map { if (it.kind == d.current.kind) d.current else it }, next)
+        stickers = next   // déjà à l'écran : `showStickers` n'a plus rien à animer
+        if (d.hot) onStickerTrash?.invoke(d.start) else onStickersChange?.invoke(next)
+    }
+
+    /** Fait partir chaque autocollant de `to` de là où `from` le montrait. */
+    private fun glideFrom(from: List<Sticker>, to: List<Sticker>) {
+        for (s in to) {
+            val old = from.firstOrNull { it.kind == s.kind } ?: continue
+            if (old.x == s.x && old.y == s.y) continue
+            val o = glide.getOrPut(s.kind) { PointF() }
+            o.offset(old.x - s.x, old.y - s.y)
+            kick()
+        }
+    }
+
+    private fun stepGlide(p: Bitmap, dt: Float) {
+        val keep = exp(-dt / GLIDE_TAU)
+        val unit = StickerPainter.stickerUnit(p.width, p.height)
+        val it = glide.values.iterator()
+        while (it.hasNext()) {
+            val o = it.next()
+            o.set(o.x * keep, o.y * keep)
+            if (abs(o.x) * p.width + abs(o.y) * p.height < GLIDE_END * unit) it.remove()
+        }
     }
 
     /** Les deux premiers doigts encore posés (sans `skip`) : leur milieu, leur écart et leur angle. */
@@ -416,37 +460,31 @@ class WallView(ctx: Context) : View(ctx) {
             scale = (d.baseScale * hypot(dx, dy) / d.baseDist).coerceIn(Sticker.MIN_SCALE, Sticker.MAX_SCALE)
             rotation = StickerLayout.snapRotation(Sticker.turn(d.baseRotation + Math.toDegrees(atan2(dy, dx).toDouble()).toFloat() - d.baseAngle))
         }
-        d.current = d.start.copy(
+        val raw = d.current.copy(
             x = (d.baseX + (cx - d.baseCx) / view) / p.width, y = (d.baseY + (cy - d.baseCy) / view) / p.height,
             scale = scale, rotation = rotation,
         )
         val hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
         if (hot != d.hot) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // une vibration à l'entrée et à la sortie
         d.hot = hot
-        snapDrag(d, p, view)
+        arrange(d, raw, p, view)
     }
 
-    /** Le placement libre : l'autocollant accroche aux repères, sauf sur la corbeille ou quand il va vite. */
-    private fun snapDrag(d: Drag, p: Bitmap, view: Float) {
-        var catches = emptySet<Catch>()
-        d.guides = emptyList()
-        if (!d.hot && d.speed <= SNAP_SPEED) {
-            val layout = painter.layout(stickerMeta, p.width, p.height)
-            val unit = StickerPainter.stickerUnit(p.width, p.height)
-            val held = d.current
-            val snap = layout.snap(held, stickers.filter { it.kind != held.kind }, SNAP_REACH * density / (view * unit))
-            d.current = held.copy(x = held.x + snap.dx / layout.width, y = held.y + snap.dy / layout.height)
-            d.guides = snap.guides
-            catches = snap.catches
-            val box = layout.box(d.current)
-            if (d.turning && d.current.rotation % 90f == 0f && box != null) {
-                val half = (painter.size(d.content).w * d.current.scale) / 2 + TURN_OVERHANG
-                d.guides = d.guides + Guide.Turn(box.mid(0), box.mid(1), d.current.rotation, half)
-                catches = catches + Catch(CatchType.TURN, at = d.current.rotation)
-            }
-        }
-        if (!d.catches.containsAll(catches)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        d.catches = catches
+    /** Range le geste en cours : le coin, à défaut les repères ; les autres s'écartent ou se referment. */
+    private fun arrange(d: Drag, raw: Sticker, p: Bitmap, view: Float) {
+        val unit = StickerPainter.stickerUnit(p.width, p.height)
+        val step = painter.layout(stickerMeta, p.width, p.height).drag(
+            stickers, raw, d.start.dock, d.pinched, d.turning, d.hot, d.speed > SNAP_SPEED, SNAP_REACH * density / (view * unit),
+        )
+        glideFrom(d.preview ?: stickers, step.stickers.filter { it.kind != raw.kind })
+        glide.remove(raw.kind)
+        d.preview = step.stickers
+        d.current = step.held
+        d.corner = step.corner
+        d.slot = step.slot
+        d.guides = step.guides
+        if (!d.catches.containsAll(step.catches)) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        d.catches = step.catches
     }
 
     private fun trashX() = width / 2f
@@ -454,7 +492,7 @@ class WallView(ctx: Context) : View(ctx) {
 
     private fun isBusy() = busy || analysing || time < busyUntil
 
-    private fun animating() = photo != null && (isBusy() || particles.any() || cloth.active || growing != null || veilLevel != veilTarget())
+    private fun animating() = photo != null && (isBusy() || particles.any() || cloth.active || growing != null || veilLevel != veilTarget() || glide.isNotEmpty())
 
     private fun kick() {
         if (running) return
@@ -474,6 +512,7 @@ class WallView(ctx: Context) : View(ctx) {
         val step = dt / Fx.VEIL_FADE_S
         veilLevel = if (veilLevel < target) min(target, veilLevel + step) else max(target, veilLevel - step)
         if (p != null) {
+            stepGlide(p, dt)
             cloth.update(time, matrix, p.width, p.height, min(width, height).toFloat())
             updateAreas(p)
             point[0] = analysisX
@@ -528,7 +567,7 @@ class WallView(ctx: Context) : View(ctx) {
         }
         if (!(fx && cloth.unfolding)) {
             drawHolds(c, p, m, unit, fx)
-            drawStickers(c, p, m)
+            drawStickers(c, p, m, fx)
         }
         if (!fx) return
         // Le reflet coloré accompagne un travail long (arrivée de la photo, image exportée) ; pour un toucher, les particules suffisent.
@@ -537,27 +576,63 @@ class WallView(ctx: Context) : View(ctx) {
         drawRing(c)
     }
 
-    /** Au-dessus des prises et du voile, en coordonnées photo : collés à la photo, ils suivent le zoom et partent à l'export. */
-    private fun drawStickers(c: Canvas, p: Bitmap, m: Matrix) {
+    /**
+     * Au-dessus des prises et du voile, en coordonnées photo : collés à la photo, ils suivent le zoom et partent à l'export
+     * (sans `fx` : à leur place enregistrée, sans rien du geste en cours).
+     */
+    private fun drawStickers(c: Canvas, p: Bitmap, m: Matrix, fx: Boolean) {
         if (stickers.isEmpty()) return
         m.getValues(values)
         val view = values[Matrix.MSCALE_X]
         val unit = StickerPainter.stickerUnit(p.width, p.height)
-        val held = drag
-        c.save()
+        val held = if (fx) drag else null
+        fun one(s: Sticker, content: StickerContent, lift: Float = 1f, alpha: Float = 1f) {
+            val o = if (fx) glide[s.kind] else null
+            painter.draw(c, content, s, (s.x + (o?.x ?: 0f)) * p.width, (s.y + (o?.y ?: 0f)) * p.height, unit, view, stickerStyle, lift, alpha)
+        }
+        var saved = c.save()
         c.concat(m)
-        for (s in stickers) {
+        for (s in held?.preview ?: stickers) {
             if (s.kind == held?.start?.kind) continue
-            val content = stickerContent(s.kind, stickerMeta) ?: continue
-            painter.draw(c, content, s, s.x * p.width, s.y * p.height, unit, view, stickerStyle)
+            one(s, stickerContent(s.kind, stickerMeta) ?: continue)
         }
+        c.restoreToCount(saved)
+        if (held == null) return
+        drawCorner(c, p)
         // Celui qu'on tient passe devant, un peu soulevé ; sur la corbeille il rétrécit et s'efface.
-        if (held != null) {
-            val s = held.current
-            val lift = if (!held.active) 1f else if (held.hot) LIFT * 0.6f else LIFT
-            painter.draw(c, held.content, s, s.x * p.width, s.y * p.height, unit, view, stickerStyle, lift, if (held.hot) 0.55f else 1f)
-        }
-        c.restore()
+        saved = c.save()
+        c.concat(m)
+        one(held.current, held.content, if (!held.active) 1f else if (held.hot) LIFT * 0.6f else LIFT, if (held.hot) 0.55f else 1f)
+        c.restoreToCount(saved)
+    }
+
+    /** Le rangement : une équerre au coin et le contour de la place qui attend, du même tracé que les repères. */
+    private fun drawCorner(c: Canvas, p: Bitmap) {
+        val d = drag ?: return
+        val corner = d.corner ?: return
+        val slot = d.slot ?: return
+        if (!d.active || d.hot) return
+        matrix.getValues(values)
+        val view = values[Matrix.MSCALE_X]
+        val k = view * StickerPainter.stickerUnit(p.width, p.height)
+        val tx = values[Matrix.MTRANS_X]
+        val ty = values[Matrix.MTRANS_Y]
+        val px = if (corner.right) tx + p.width * view - BRACKET_INSET * k else tx + BRACKET_INSET * k
+        val py = if (corner.bottom) ty + p.height * view - BRACKET_INSET * k else ty + BRACKET_INSET * k
+        val arm = BRACKET_ARM * density
+        guidePath.rewind()
+        guidePath.moveTo(px + if (corner.right) -arm else arm, py)
+        guidePath.lineTo(px, py)
+        guidePath.lineTo(px, py + if (corner.bottom) -arm else arm)
+        val size = painter.size(d.content)
+        val w = size.w * d.current.scale * k
+        val h = size.h * d.current.scale * k
+        val r = if (d.current.kind is StickerKind.OfRule) h / 2 else StickerSpec.RADIUS * d.current.scale * k
+        val x = tx + slot.first * k
+        val y = ty + slot.second * k
+        outline.set(x - w / 2, y - h / 2, x + w / 2, y + h / 2)
+        guidePath.addRoundRect(outline, r, r, Path.Direction.CW)
+        strokeGuide(c, guidePath)
     }
 
     /**
@@ -578,7 +653,7 @@ class WallView(ctx: Context) : View(ctx) {
         fun y(v: Float) = (ty + v * k).roundToInt().toFloat()
         val saved = c.save()
         c.clipRect(tx, ty, tx + p.width * view, ty + p.height * view)
-        for (s in stickers) {
+        for (s in d.preview ?: stickers) {
             val shown = if (s.kind == d.current.kind) d.current else s
             val content = stickerContent(shown.kind, stickerMeta) ?: continue
             val size = painter.size(content)
@@ -588,7 +663,8 @@ class WallView(ctx: Context) : View(ctx) {
             body.rewind()
             body.addRoundRect(-w / 2, -h / 2, w / 2, h / 2, r, r, Path.Direction.CW)
             turn.setRotate(shown.rotation)
-            turn.postTranslate(tx + shown.x * p.width * view, ty + shown.y * p.height * view)
+            val o = glide[shown.kind]
+            turn.postTranslate(tx + (shown.x + (o?.x ?: 0f)) * p.width * view, ty + (shown.y + (o?.y ?: 0f)) * p.height * view)
             body.transform(turn)
             c.clipOutPath(body)
         }
@@ -734,7 +810,10 @@ class WallView(ctx: Context) : View(ctx) {
         private const val LIFT = 1.06f           // un autocollant tenu au doigt grossit un peu
         private const val SNAP_REACH = 6f        // dp d'écran : accroche aux repères sous le doigt, quel que soit le zoom
         private const val SNAP_SPEED = 800f      // dp/s : plus vite, rien n'accroche
-        private const val TURN_OVERHANG = 16f    // dp d'autocollant
+        private const val BRACKET_INSET = 6f     // dp d'autocollant, du bord de la photo à l'équerre
+        private const val BRACKET_ARM = 20f      // dp
+        private const val GLIDE_TAU = Motion.FAST / 1000f / 3.5f   // s : la course est finie à 97 % en `Motion.FAST`
+        private const val GLIDE_END = 0.3f       // dp d'autocollant
         private const val STEP_TICK = 4f         // dp
         private const val GUIDE_INSET = 3f       // dp rentrés dans le corps : un trait le long d'un bord reste entier
         private const val GUIDE_EDGE = 0x73000000
