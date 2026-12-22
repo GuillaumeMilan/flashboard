@@ -14,6 +14,10 @@ Tout tourne sur le téléphone, sans réseau. Le modèle est MobileSAM en ONNX (
 - **Toucher le titre** (ou le bouton Retour) : revient à l'accueil.
 - **Bouton ⋮**, en version debug seulement : temps d'encodage et de décodage, choix du modèle, NNAPI.
 
+### Design system
+
+Les jetons sont en tête de `android/app/src/main/java/fr/pwall/Ui.kt` : `Palette` (couleurs et opacités), `Type` (tailles et graisses), `Dim` (mesures, rayons), `Motion` (durées) et `StickerSpec` (autocollants). Une interface neuve les emploie, plutôt que des valeurs écrites sur place. Les icônes sont les Material Symbols Rounded pleines, sauf le chausson d'escalade, propre à Flashboard.
+
 ### Construire l'APK
 
 La compilation passe par Docker, sans rien installer sur l'hôte. Les modèles quantifiés, les seuls que le release embarque, sont dans le dépôt : un clone suffit pour construire l'application. Les modèles complets ne servent qu'au panneau de mesures du debug : pour les y ajouter, téléchargez-les (voir « Lancer le banc d'essai ») et copiez-les dans les ressources du debug. Sans les clés de signature (voir plus bas), le release sort non signé.
@@ -56,6 +60,7 @@ Le bloc peut aussi porter, tous facultatifs et ignorés par un lecteur plus anci
   "grade": {"system": "COLOR", "value": "bleu-3"},
   "rules": ["SIT_START", "NO_MATCH"],
   "note": "Volumes interdits",
+  "stickerStyle": 1,
   "stickers": [
     {"kind": "name",  "x": 0.261, "y": 0.067, "scale": 1, "rotation": 0},
     {"kind": "grade", "x": 0.178, "y": 0.170, "scale": 1.2, "rotation": -8},
@@ -69,6 +74,7 @@ Le bloc peut aussi porter, tous facultatifs et ignorés par un lecteur plus anci
 - `grade.system` : `COLOR` (Arkose : `jaune`, `vert`, `bleu`, `rouge`, `noir`, `violet`, avec un niveau facultatif de 1 à 5, `"bleu"` ou `"bleu-3"`), `FONT` (`"3"` à `"9A"`, en majuscules ; les minuscules d'un ancien fichier sont acceptées) ou `V` (`"V0"` à `"V17"`).
 - `rules` : `FEET_OPEN`, `NO_FOOT`, `NO_MATCH`, `SIT_START`, `LOOP`, `UP_DOWN`, `NO_ARETE`. Pieds libres et `NO_FOOT` s'excluent ; une clé inconnue est ignorée.
 - `stickers` : où chaque information est montrée sur la photo (et sur l'image exportée). Une information sans entrée n'est pas affichée ; un autocollant dont l'information manque est ignoré. `kind` : `name`, `grade`, `rule` (avec `rule`) ou `note`, au plus un par information. `x`, `y` : le centre, en fraction de la largeur et de la hauteur de la photo (0 à 1). `scale` : 1 est la taille de référence, où 1 dp d'autocollant vaut `min(largeur, hauteur) / 380` pixels de photo ; bornée de 0,6 à 2,4. `rotation` : en degrés, de −180 à 180. `compact` : la règle est réduite à son icône. Une entrée inconnue ou mal formée est ignorée sans rendre le fichier invalide ; les valeurs hors bornes sont ramenées dedans.
+- `stickerStyle` : le style commun à tous les autocollants du bloc, entier. `0` (le défaut, non écrit) : le nom sur le dégradé, les autres sur blanc ; `1` : tous sur blanc, le nom en texte dégradé ; `2` : tous sur encre translucide. Toute autre valeur vaut `0`. Dans l'application, toucher un autocollant passe au style suivant ; un appui long le modifie.
 
 On l'ouvre depuis l'accueil (« Ouvrir un bloc (.fb) ») ou en touchant le fichier dans un gestionnaire de fichiers ou une messagerie. Le fichier est validé sur son contenu, pas sur son nom. Le code est dans `BlocFile.kt`.
 
