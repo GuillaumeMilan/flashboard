@@ -169,6 +169,7 @@ class WallView(ctx: Context) : View(ctx) {
         var moved = false
         var pinched = false
         var hot = false
+        var armed = false   // la corbeille ne s'active que si le doigt vient d'ailleurs
         var shownAt = 0L   // apparition de la corbeille, pour son fondu
         var baseX = 0f; var baseY = 0f; var baseScale = 1f; var baseRotation = 0f   // centre en pixels photo
         var baseCx = 0f; var baseCy = 0f; var baseDist = 0f; var baseAngle = 0f    // doigts, en pixels écran
@@ -340,7 +341,11 @@ class WallView(ctx: Context) : View(ctx) {
             for (s in stickers.asReversed()) {
                 val content = stickerContent(s.kind, stickerMeta) ?: continue
                 if (!painter.hit(content, s, p.width, p.height, view, density, area, point[0], point[1])) continue
-                drag = Drag(s, content).also { rebase(it, e, -1, p); it.lastTime = e.eventTime }
+                drag = Drag(s, content).also {
+                    rebase(it, e, -1, p)
+                    it.lastTime = e.eventTime
+                    it.armed = !onTrash(e.x, e.y)
+                }
                 parent?.requestDisallowInterceptTouchEvent(true)
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
@@ -464,7 +469,9 @@ class WallView(ctx: Context) : View(ctx) {
             x = (d.baseX + (cx - d.baseCx) / view) / p.width, y = (d.baseY + (cy - d.baseCy) / view) / p.height,
             scale = scale, rotation = rotation,
         )
-        val hot = hypot(cx - trashX(), cy - trashY()) < TRASH_REACH * density
+        val reach = onTrash(cx, cy)
+        if (!reach) d.armed = true
+        val hot = d.armed && reach
         if (hot != d.hot) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // une vibration à l'entrée et à la sortie
         d.hot = hot
         arrange(d, raw, p, view)
@@ -489,6 +496,7 @@ class WallView(ctx: Context) : View(ctx) {
 
     private fun trashX() = width / 2f
     private fun trashY() = height - overlap - (TRASH_MARGIN + TRASH_SIZE / 2) * density
+    private fun onTrash(x: Float, y: Float) = hypot(x - trashX(), y - trashY()) < TRASH_REACH * density
 
     private fun isBusy() = busy || analysing || time < busyUntil
 
