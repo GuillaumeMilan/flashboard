@@ -268,17 +268,11 @@ class MainActivity : ComponentActivity() {
         val on = if (reading) null else selectedRole ?: brush
         for ((role, chip) in chips) {
             val r = dpf(24f)
-            val fill = if (role == on) shape(blend(Palette.RAISED, role.color, 0.2f), r, stroke = dp(2), strokeColor = role.color)
+            val fill = if (role == on) shape(blend(Palette.RAISED, role.color), r, stroke = dp(2), strokeColor = role.color)
             else shape(Palette.RAISED, r, stroke = dp(2), strokeColor = Color.TRANSPARENT)
             chip.background = ripple(fill, r)
         }
     }
-
-    private fun blend(base: Int, over: Int, f: Float) = Color.rgb(
-        (Color.red(base) + (Color.red(over) - Color.red(base)) * f).roundToInt(),
-        (Color.green(base) + (Color.green(over) - Color.green(base)) * f).roundToInt(),
-        (Color.blue(base) + (Color.blue(over) - Color.blue(base)) * f).roundToInt(),
-    )
 
     private fun actionRow() = LinearLayout(this).apply {
         actions = this
@@ -308,7 +302,7 @@ class MainActivity : ComponentActivity() {
         if (!sel) merging = false
         val r = dpf(22f)
         mergePill.background = ripple(
-            if (merging) shape(blend(Palette.RAISED, Palette.G1, 0.25f), r, stroke = dp(2), strokeColor = Palette.G1) else shape(Palette.RAISED, r), r,
+            if (merging) shape(blend(Palette.RAISED, Palette.ACCENT), r, stroke = dp(Dim.STROKE_SELECT), strokeColor = Palette.ACCENT) else shape(Palette.RAISED, r), r,
         )
     }
 

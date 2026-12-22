@@ -104,8 +104,8 @@ class StickerPainter(private val ctx: Context) {
     private val shaderMatrix = Matrix()
     private val box = RectF()
     private val icons = HashMap<Rule?, RuleIcon>()
-    private val bold = Typeface.create("sans-serif-medium", Typeface.BOLD)
-    private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val bold = Type.BOLD
+    private val medium = Type.MEDIUM
 
     class Size(val w: Float, val h: Float)
 
@@ -188,7 +188,7 @@ class StickerPainter(private val ctx: Context) {
                 c.drawCircle(x + 12f, 0f, 12f, fill)
                 fill.style = Paint.Style.STROKE
                 fill.strokeWidth = 1.5f
-                fill.color = 0x330B0C10
+                fill.color = Palette.SWATCH_EDGE
                 c.drawCircle(x + 12f, 0f, 11.25f, fill)
                 fill.style = Paint.Style.FILL
                 text.color = Palette.TEXT

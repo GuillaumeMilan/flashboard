@@ -496,13 +496,13 @@ class WallView(ctx: Context) : View(ctx) {
         val a = ((SystemClock.uptimeMillis() - d.shownAt) / TRASH_FADE_MS).coerceIn(0f, 1f)
         val bottom = height - overlap
         val top = bottom - TRASH_BAND * density
-        trashBand.shader = LinearGradient(0f, top, 0f, bottom, 0, ((TRASH_BAND_ALPHA * a * 255).roundToInt() shl 24), Shader.TileMode.CLAMP)
+        trashBand.shader = LinearGradient(0f, top, 0f, bottom, 0, ((Palette.VEIL * a * 255).roundToInt() shl 24), Shader.TileMode.CLAMP)
         c.drawRect(0f, top, width.toFloat(), bottom, trashBand)
         val x = trashX()
         val y = trashY()
         val r = TRASH_SIZE / 2 * density
         trashFill.style = Paint.Style.FILL
-        trashFill.color = if (d.hot) TRASH_HOT else 0x66000000
+        trashFill.color = if (d.hot) Role.FINISH.color else TRASH_REST
         trashFill.alpha = (Color.alpha(trashFill.color) * a).roundToInt()
         c.drawCircle(x, y, r, trashFill)
         val h = (12 * density).roundToInt()
@@ -572,7 +572,7 @@ class WallView(ctx: Context) : View(ctx) {
         point[1] = analysisY
         matrix.mapPoints(point)
         val t = time - analysisStart
-        val r = Fx.RING_RADIUS * density * (1f + 0.12f * sin(t * 9f)) * easeOut(t / 0.18f)
+        val r = Fx.RING_RADIUS * density * (1f + 0.12f * sin(t * 9f)) * easeOut(t * 1000f / Motion.FAST)
         c.save()
         c.translate(point[0], point[1])
         c.rotate(Math.toDegrees((t * 5f).toDouble()).toFloat())
@@ -591,12 +591,11 @@ class WallView(ctx: Context) : View(ctx) {
         const val MAX_ZOOM = 12f
         private const val LIFT = 1.06f           // un autocollant tenu au doigt grossit un peu
         private const val SNAP_DEGREES = 4f      // en deçà, une rotation revient à l'horizontale
-        private const val TRASH_SIZE = 52f       // dp
+        private const val TRASH_SIZE = 48f       // dp
         private const val TRASH_BAND = 132f      // dp, hauteur du bandeau
-        private const val TRASH_BAND_ALPHA = 0.5f
-        private const val TRASH_FADE_MS = 160f
+        private const val TRASH_FADE_MS = Motion.FAST.toFloat()
         private const val TRASH_MARGIN = 16f     // dp, au-dessus du panneau
         private const val TRASH_REACH = 44f      // dp du centre de la corbeille où elle s'active
-        private const val TRASH_HOT = 0xFFFF1744.toInt()
+        private val TRASH_REST = (Palette.VEIL * 255).roundToInt() shl 24
     }
 }

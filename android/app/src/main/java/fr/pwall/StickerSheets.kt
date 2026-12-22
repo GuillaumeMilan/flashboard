@@ -69,7 +69,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 setGravity(Gravity.BOTTOM)
                 setLayout(MATCH_PARENT, WRAP_CONTENT)
-                setDimAmount(0.25f)
+                setDimAmount(Palette.SCRIM)
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             }
             d.setOnDismissListener {
@@ -92,7 +92,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             f.postDelayed({
                 f.requestFocus()
                 (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(f, 0)
-            }, 120)
+            }, Motion.FAST)
         }
         d.window?.setLayout(MATCH_PARENT, WRAP_CONTENT)
     }
@@ -115,7 +115,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         addView(body, lp(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun done() = ctx.label("Terminé", 14f, Palette.TEXT_GRAD[0], bold = true).apply {
+    private fun done() = ctx.label("Terminé", 14f, Palette.ACCENT_TEXT, bold = true).apply {
         setPadding(ctx.dp(4), ctx.dp(6), ctx.dp(4), ctx.dp(6))
         setOnClickListener { dismiss() }
     }
@@ -128,13 +128,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         setPadding(ctx.dp(2), 0, ctx.dp(2), 0)
     }
 
-    private fun blend(base: Int, over: Int, f: Float) = Color.rgb(
-        (Color.red(base) + (Color.red(over) - Color.red(base)) * f).roundToInt(),
-        (Color.green(base) + (Color.green(over) - Color.green(base)) * f).roundToInt(),
-        (Color.blue(base) + (Color.blue(over) - Color.blue(base)) * f).roundToInt(),
-    )
-
-    private val onFill = blend(Palette.RAISED, Palette.G1, 0.22f)
+    private val onFill = blend(Palette.RAISED, Palette.ACCENT)
 
     /** Fond d'un choix : encadré de vert quand il est actif. */
     private fun choice(on: Boolean, radius: Float) = ripple(
@@ -148,7 +142,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(color)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", if (bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            typeface = if (bold) Type.BOLD else Type.MEDIUM
             background = ripple(fill, r)
             setOnClickListener { run() }
         }
@@ -217,7 +211,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             addView(ctx.label(if (value != null && !onPhoto) "$title · pas sur la photo" else title, 12f, Palette.MUTED).apply { setSingleLine() })
             addView(LinearLayout(ctx).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                if (swatch != null) addView(View(ctx).apply { background = shape(swatch, oval = true, stroke = ctx.dp(1), strokeColor = 0x330B0C10) }, lp(ctx.dp(12), ctx.dp(12)).apply { marginEnd = ctx.dp(6) })
+                if (swatch != null) addView(View(ctx).apply { background = shape(swatch, oval = true, stroke = ctx.dp(1), strokeColor = Palette.SWATCH_EDGE) }, lp(ctx.dp(12), ctx.dp(12)).apply { marginEnd = ctx.dp(6) })
                 addView(ctx.label(value ?: empty, 15f, if (value != null) Palette.TEXT else Palette.MUTED, bold = value != null).apply {
                     setSingleLine()
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -228,7 +222,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             text = "✓"
             textSize = 12f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(Palette.SURFACE)
             background = shape(Palette.G1, oval = true)
         }, FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ctx.dp(12) })
     }
@@ -258,7 +252,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             setHintTextColor(Palette.MUTED)
             setTextColor(Palette.TEXT)
             textSize = 17f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            typeface = Type.BOLD
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_DONE
@@ -305,7 +299,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             gravity = Gravity.CENTER
             val on = s == system
             setTextColor(if (on) Palette.TEXT else Palette.MUTED)
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            typeface = Type.MEDIUM
             background = if (on) shape(Palette.SURFACE, ctx.dpf(18f), stroke = ctx.dp(1), strokeColor = Palette.LINE) else null
             setOnClickListener {
                 lastSystem = s
@@ -335,7 +329,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                     }
                     addView(FrameLayout(ctx).apply {
                         if (on) background = shape(Color.TRANSPARENT, oval = true, stroke = ctx.dp(2), strokeColor = Palette.TEXT)
-                        addView(View(ctx).apply { background = shape(GRADE_RGB.getValue(c), oval = true, stroke = ctx.dp(1), strokeColor = 0x260B0C10) },
+                        addView(View(ctx).apply { background = shape(GRADE_RGB.getValue(c), oval = true, stroke = ctx.dp(1), strokeColor = Palette.SWATCH_EDGE) },
                             FrameLayout.LayoutParams(ctx.dp(40), ctx.dp(40), Gravity.CENTER))
                     }, lp(ctx.dp(48), ctx.dp(48)))
                     addView(ctx.label(c.replaceFirstChar { it.uppercase() }, 12f, if (on) Palette.TEXT else Palette.MUTED))
@@ -350,7 +344,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                 textSize = 15f
                 gravity = Gravity.CENTER
                 setTextColor(Palette.TEXT)
-                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                typeface = Type.BOLD
                 val on = current?.level == n
                 background = choice(on, ctx.dpf(22f))
                 setOnClickListener {
@@ -382,7 +376,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                 setId(1, android.R.id.progress)
                 for (i in 0..1) { setLayerHeight(i, ctx.dp(6)); setLayerGravity(i, Gravity.CENTER_VERTICAL) }
             }
-            thumb = shape(Color.WHITE, oval = true, stroke = ctx.dp(2), strokeColor = Palette.G1).apply { setSize(ctx.dp(28), ctx.dp(28)) }
+            thumb = shape(Palette.SURFACE, oval = true, stroke = ctx.dp(2), strokeColor = Palette.G1).apply { setSize(ctx.dp(28), ctx.dp(28)) }
             thumbOffset = ctx.dp(14)
         }
         fun commit(i: Int) {

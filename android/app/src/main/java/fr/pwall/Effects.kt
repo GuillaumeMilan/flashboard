@@ -27,15 +27,15 @@ object Fx {
     const val OVERLAP_DP = 24f           // le panneau du bas recouvre la scène de 24 dp
 
     // Prises
-    const val VEIL = 0.55f
-    const val VEIL_FADE_S = 0.2f      // voile qui s'efface ou revient en passant en lecture
+    const val VEIL = Palette.VEIL
+    const val VEIL_FADE_S = Motion.BASE / 1000f   // voile qui s'efface ou revient en passant en lecture
     const val FILL_ALPHA = 0.19f
     const val HALO_WIDTH = 6f
     const val HALO_COLOR = 0x99000000.toInt()
     const val HALO_SEL_WIDTH = 8f
     const val HALO_SEL_COLOR = 0xFFFFFFFF.toInt()
     const val STROKE_WIDTH = 3.5f
-    const val DRAW_IN_S = 0.28f
+    const val DRAW_IN_S = Motion.BASE / 1000f
 
     // Dépliage de la photo
     const val UNFOLD_S = 1.1f

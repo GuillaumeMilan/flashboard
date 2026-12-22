@@ -29,7 +29,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/** Les couleurs de l'app. */
+/** Les couleurs de l'app : les jetons du système de design, avec les tailles, mesures et durées qui suivent. */
 object Palette {
     const val BG = 0xFFF5F7F1.toInt()
     const val SURFACE = 0xFFFFFFFF.toInt()
@@ -41,12 +41,93 @@ object Palette {
     const val G2 = 0xFFA8D435.toInt()   // vert citron
     const val G3 = 0xFFEEE312.toInt()   // jaune
     val GRAD = intArrayOf(G1, G2, G3)
-    /** Le même dégradé, plus soutenu, pour rester lisible en texte sur fond clair. */
-    val TEXT_GRAD = intArrayOf(0xFF1F9D4C.toInt(), 0xFF6FAE1E.toInt(), 0xFFC9A800.toInt())
-    const val ON_GRAD = 0xFF0B0C10.toInt()  // texte et icônes posés sur le dégradé
-    const val PRESS = 0x22000000            // onde de pression des boutons
     val STOPS = floatArrayOf(0f, 0.55f, 1f)
+    /** Le même dégradé, plus soutenu, pour les titres « Flashboard » (20 sp et plus). */
+    val TEXT_GRAD = intArrayOf(0xFF1F9D4C.toInt(), 0xFF6FAE1E.toInt(), 0xFFC9A800.toInt())
+    const val ACCENT = G1                         // filet de sélection, champ actif
+    const val ACCENT_TEXT = 0xFF15803D.toInt()    // texte vert isolé
+    const val DANGER = 0xFFD3123A.toInt()         // action destructrice
+    const val ON_GRAD = TEXT                      // texte et icônes posés sur le dégradé
+    const val PRESS = 0x22000000                  // onde de pression, noir 13 %
+    const val SCRIM = 0.25f                       // derrière feuille et dialogue
+    const val VEIL = 0.55f                        // voile d'édition et corbeille
+    const val DISABLED = 0.4f
+    const val SELECT_MIX = 0.20f                  // part de couleur dans le fond d'un choix
+    const val SWATCH_EDGE = 0x3314171A            // encre 20 %
+    const val SWATCH_EDGE_DARK = 0x99FFFFFF.toInt()   // le même bord sur fond sombre
 }
+
+/** Tailles de texte, en sp, et les deux graisses. */
+object Type {
+    const val DISPLAY = 44f   // titre de l'accueil
+    const val VALUE = 34f     // valeur du curseur de cotation
+    const val TITLE = 20f     // barre du haut, feuille, dialogue, nom en autocollant
+    const val BODY = 16f      // boutons de l'accueil, champ, valeurs, lignes de menu
+    const val LABEL = 14f     // pastilles, actions, onglets, puces, boutons, indication
+    const val CAPTION = 12f   // sous-titres, légendes, compteurs
+    val BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+}
+
+/** Mesures, en dp. Une pilule a pour rayon la moitié de sa hauteur. */
+object Dim {
+    const val S1 = 4
+    const val S2 = 8
+    const val S3 = 12
+    const val S4 = 16
+    const val S6 = 24
+    const val S8 = 32
+    const val R_S = 8f
+    const val R_M = 16f
+    const val R_L = 24f
+    const val CONTROL = 44      // tout contrôle
+    const val CONTROL_L = 56    // boutons de l'accueil, barre du haut
+    const val PRESS_LAYER = 40  // onde des boutons sans fond
+    const val TILE = 64
+    const val ICON = 24
+    const val ICON_S = 20       // à côté d'un libellé
+    const val STROKE_LINE = 1
+    const val STROKE_SELECT = 2
+    const val ELEV_FLOAT = 8f   // menu, dialogue, message
+    const val MENU_W = 272
+    const val MENU_ROW = 56
+    const val DIALOG_PAD = 24
+    const val DIALOG_GAP = 16
+    const val SNACK_H = 48
+    const val SLIDER_TRACK = 16
+    const val SLIDER_HANDLE_H = 44
+}
+
+/** Durées, en ms. Les effets de signature restent dans `Fx`. */
+object Motion {
+    const val FAST = 160L
+    const val BASE = 240L
+    const val MESSAGE = 4000L   // temps d'affichage d'un message
+}
+
+/** Autocollants, en dp d'autocollant (voir `StickerPainter`). */
+object StickerSpec {
+    const val H = 40f           // et diamètre d'une règle
+    const val H_NOTE = 32f
+    const val RADIUS = 8f
+    const val PAD = 12f
+    const val PAD_NAME = 14f
+    const val GAP = 8f
+    const val MARGIN = 12f      // du bord de la photo, à la pose
+    const val SWATCH = 12f
+    const val ICON = 24f
+    const val MIN_GRADE_W = 48f
+    const val SMOKE = 0.72f     // opacité du fond sombre
+    val NAME_DEEP = intArrayOf(0xFF15803D.toInt(), 0xFF3F7F14.toInt(), 0xFF5B7A08.toInt())
+    val NAME_BRIGHT = intArrayOf(0xFF5CD67A.toInt(), 0xFFBDE64A.toInt(), 0xFFF3EA3A.toInt())
+}
+
+/** `base` teinté d'une part `f` de `over`. */
+fun blend(base: Int, over: Int, f: Float = Palette.SELECT_MIX) = Color.rgb(
+    (Color.red(base) + (Color.red(over) - Color.red(base)) * f).roundToInt(),
+    (Color.green(base) + (Color.green(over) - Color.green(base)) * f).roundToInt(),
+    (Color.blue(base) + (Color.blue(over) - Color.blue(base)) * f).roundToInt(),
+)
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
@@ -56,7 +137,7 @@ fun Context.label(text: String, sp: Float, color: Int, bold: Boolean = false) = 
     this.text = text
     textSize = sp
     setTextColor(color)
-    typeface = Typeface.create("sans-serif-medium", if (bold) Typeface.BOLD else Typeface.NORMAL)
+    typeface = if (bold) Type.BOLD else Type.MEDIUM
 }
 
 fun shape(fill: Int, radius: Float = 0f, oval: Boolean = false, stroke: Int = 0, strokeColor: Int = 0) = GradientDrawable().apply {
@@ -266,9 +347,9 @@ class BusyBar(ctx: Context) : View(ctx) {
     fun setActive(on: Boolean) {
         if (on) {
             if (!animator.isStarted) animator.start()
-            animate().alpha(1f).setDuration(200).withEndAction(null)
+            animate().alpha(1f).setDuration(Motion.BASE).withEndAction(null)
         } else {
-            animate().alpha(0f).setDuration(200).withEndAction { if (alpha == 0f) animator.cancel() }
+            animate().alpha(0f).setDuration(Motion.BASE).withEndAction { if (alpha == 0f) animator.cancel() }
         }
     }
 
