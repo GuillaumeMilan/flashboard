@@ -85,7 +85,7 @@ class WallView(ctx: Context) : View(ctx) {
         style = Paint.Style.STROKE
         shader = SweepGradient(0f, 0f, intArrayOf(Palette.G1, Palette.G2, Palette.G3, Palette.G1), floatArrayOf(0f, 0.33f, 0.66f, 1f))
     }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Palette.SURFACE }
 
     // Horloge des animations, en secondes : elle n'avance que pendant les images animées.
     private var time = 0f
@@ -105,12 +105,12 @@ class WallView(ctx: Context) : View(ctx) {
     private var stickerMeta = BlocMeta()
     private var stickerStyle = 0
     private var drag: Drag? = null
-    private var pressed = false   // l'appui long a pris le geste : la suite est ignorée
+    private var longPressed = false   // l'appui long a pris le geste : la suite est ignorée
     private val longPress = Runnable {
         val d = drag ?: return@Runnable
         if (d.active) return@Runnable
         drag = null
-        pressed = true
+        longPressed = true
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         invalidate()
         onStickerLongPress?.invoke(d.start)
@@ -253,7 +253,7 @@ class WallView(ctx: Context) : View(ctx) {
                 val ang = atan2(point[1] - cy, point[0] - cx) + rnd(-0.5f..0.5f)
                 val v = rnd(Fx.BURST_SPEED) * density
                 matrix.mapPoints(point)
-                val rgb = if (Math.random() < Fx.BURST_WHITE) Color.WHITE else color
+                val rgb = if (Math.random() < Fx.BURST_WHITE) Palette.SURFACE else color
                 particles.emit(point[0], point[1], kotlin.math.cos(ang) * v, sin(ang) * v, rgb)
             }
         }
@@ -303,7 +303,7 @@ class WallView(ctx: Context) : View(ctx) {
         val p = photo
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             removeCallbacks(longPress)
-            pressed = false
+            longPressed = false
             drag = null
             if (p == null || cloth.unfolding || !matrix.invert(inverse)) return false   // en lecture aussi : un autocollant se touche toujours
             point[0] = e.x
@@ -321,7 +321,7 @@ class WallView(ctx: Context) : View(ctx) {
             }
             return false
         }
-        if (pressed) return true
+        if (longPressed) return true
         val d = drag ?: return false
         if (p == null) return true
         when (e.actionMasked) {

@@ -99,6 +99,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
     /** Une feuille : sa poignée, son titre, ce qu'on lit à droite du titre, puis le corps. */
     private fun sheet(title: String, trailing: View?, body: View) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
+        clipToPadding = false
         setPadding(ctx.dp(Dim.S4), 0, ctx.dp(Dim.S4), ctx.dp(Dim.S6))
         addView(View(ctx).apply { background = shape(Palette.LINE, ctx.dpf(2f)) }, lp(ctx.dp(32), ctx.dp(4), top = ctx.dp(Dim.S4)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         // La rangée du titre fait la hauteur d'un bouton : ses marges sont réduites d'autant.
@@ -106,13 +107,15 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             gravity = Gravity.CENTER_VERTICAL
             addView(ctx.label(title, Type.TITLE, Palette.TEXT, bold = true).apply { letterSpacing = -0.01f }, lp(0, WRAP_CONTENT, 1f))
             if (trailing != null) addView(trailing)
-        }, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL), top = ctx.dp(10)).apply { bottomMargin = ctx.dp(6) })
+        }, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL), top = ctx.dp(10)).apply {
+            bottomMargin = ctx.dp(6)
+            // Le libellé d'un bouton texte s'aligne sur le bord de la feuille ; sa zone de pression déborde.
+            if (trailing?.isClickable == true) marginEnd = -ctx.dp(Dim.S3)
+        })
         addView(body, lp(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun done() = ctx.textButton("Terminé", Palette.ACCENT_TEXT) { dismiss() }.apply {
-        layoutParams = lp(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = -ctx.dp(Dim.S3) }
-    }
+    private fun done() = ctx.textButton("Terminé", Palette.ACCENT_TEXT) { dismiss() }
 
     private fun muted(text: String, sp: Float = Type.LABEL) = ctx.label(text, sp, Palette.MUTED)
 
@@ -365,8 +368,6 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             background = null   // pas de halo autour de la poignée
             progressDrawable = SliderTrack(ctx)
             thumb = SliderHandle(ctx)
-            progressTintList = null
-            thumbTintList = null
             thumbOffset = thumb.intrinsicWidth / 2
         }
         fun commit(i: Int) {

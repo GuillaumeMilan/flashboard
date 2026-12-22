@@ -33,7 +33,7 @@ object Fx {
     const val HALO_WIDTH = 6f
     const val HALO_COLOR = 0x99000000.toInt()
     const val HALO_SEL_WIDTH = 8f
-    const val HALO_SEL_COLOR = 0xFFFFFFFF.toInt()
+    const val HALO_SEL_COLOR = Palette.SURFACE
     const val STROKE_WIDTH = 3.5f
     const val DRAW_IN_S = Motion.BASE / 1000f
 

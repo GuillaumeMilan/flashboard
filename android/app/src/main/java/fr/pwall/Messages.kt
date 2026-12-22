@@ -55,6 +55,7 @@ fun Context.confirm(title: String, message: String, vararg actions: DialogAction
     val stacked = actions.size > 2
     val content = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        clipToPadding = false   // les boutons débordent de leur marge intérieure dans celle du dialogue
         setPadding(dp(Dim.DIALOG_PAD), dp(Dim.DIALOG_PAD), dp(Dim.DIALOG_PAD), dp(Dim.DIALOG_PAD))
         addView(label(title, Type.TITLE, Palette.TEXT, bold = true).apply { letterSpacing = -0.01f })
         addView(label(message, Type.LABEL, Palette.MUTED), LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(Dim.DIALOG_GAP) })

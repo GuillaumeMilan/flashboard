@@ -183,7 +183,7 @@ fun Context.pill(
         setImageResource(icon)
         imageTintList = ColorStateList.valueOf(Palette.TEXT)
     }, (if (height >= Dim.CONTROL_L) Dim.ICON else Dim.ICON_S).let { LinearLayout.LayoutParams(dp(it), dp(it)).apply { marginEnd = dp(Dim.S2) } })
-    addView(label(text, sp, Palette.TEXT, bold).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
+    addView(label(text, sp, if (primary) Palette.ON_GRAD else Palette.TEXT, bold).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
     setOnClickListener { action() }
 }
 
