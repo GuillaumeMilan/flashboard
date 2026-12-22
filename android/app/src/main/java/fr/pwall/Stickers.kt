@@ -92,8 +92,6 @@ class StickerPainter(private val ctx: Context) {
     private val box = RectF()
     private val icons = HashMap<Rule?, RuleIcon>()
 
-    class Size(val w: Float, val h: Float)
-
     private fun unitGradient(colors: IntArray) = LinearGradient(0f, 0f, 1f, 0f, colors, Palette.STOPS, Shader.TileMode.CLAMP)
 
     /** Étale le dégradé sur la largeur `w`, centrée. */
@@ -129,6 +127,12 @@ class StickerPainter(private val ctx: Context) {
         )
         StickerKind.Note -> Size(measure(c) + 2 * StickerSpec.PAD, StickerSpec.H_NOTE)
         is StickerKind.OfRule -> Size(StickerSpec.H, StickerSpec.H)
+    }
+
+    /** La mise en page des autocollants d'une photo, à la taille qu'ils y ont avec ce que dit `meta`. */
+    fun layout(meta: BlocMeta, photoW: Int, photoH: Int): StickerLayout {
+        val u = stickerUnit(photoW, photoH)
+        return StickerLayout(photoW / u, photoH / u) { kind -> stickerContent(kind, meta)?.let { size(it) } }
     }
 
     /**

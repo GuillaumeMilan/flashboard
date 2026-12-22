@@ -73,14 +73,24 @@ sealed class StickerKind {
     data class OfRule(val rule: Rule) : StickerKind()
 }
 
+/** Un coin de la photo, où les autocollants se rangent. */
+enum class Corner(val right: Boolean, val bottom: Boolean) {
+    TOP_LEFT(false, false), TOP_RIGHT(true, false), BOTTOM_LEFT(false, true), BOTTOM_RIGHT(true, true),
+}
+
+/** Le rangement d'un autocollant : son coin et, pour une règle, sa place dans la rangée en partant du coin. */
+data class Dock(val corner: Corner, val rank: Float = 0f)
+
 /**
  * Où et comment une information du bloc est montrée sur la photo ; la valeur vient de `BlocMeta`.
  * `x` et `y` : le centre, en fraction de la photo (0 à 1) ; `scale` : 1 est la taille de référence ;
  * `rotation` : en degrés ; `compact` : une règle réduite à son icône.
+ * `dock` n'est pas enregistré : il se relit sur les positions à l'ouverture (`StickerLayout.deduce`).
  */
 data class Sticker(
     val kind: StickerKind, val x: Float, val y: Float,
     val scale: Float = 1f, val rotation: Float = 0f, val compact: Boolean = false,
+    val dock: Dock? = null,
 ) {
     companion object {
         const val MIN_SCALE = 0.6f
