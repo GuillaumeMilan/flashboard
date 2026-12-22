@@ -65,7 +65,7 @@ class RuleIcon(ctx: Context, rule: Rule?) : Drawable() {
             Rule.FEET_OPEN -> R.drawable.ic_rule_feet_open
             Rule.NO_FOOT -> R.drawable.ic_rule_no_foot
             Rule.NO_MATCH -> R.drawable.ic_rule_no_match
-            Rule.SIT_START -> R.drawable.ic_rule_sit_start   // provisoire : une icône propre est dessinée à part
+            Rule.SIT_START -> R.drawable.ic_rule_sit_start
             Rule.LOOP -> R.drawable.ic_rule_loop
             Rule.UP_DOWN -> R.drawable.ic_rule_up_down
             Rule.NO_ARETE -> R.drawable.ic_rule_no_arete

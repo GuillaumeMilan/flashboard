@@ -22,3 +22,6 @@ Icônes de l'interface (android/app/src/main/res/drawable/ic_*.xml, sauf ic_laun
 ic_rule_feet_open et ic_rule_no_foot, dessinées pour Flashboard)
   Material Symbols (Rounded, graisse 400, variante pleine), Google. Licence Apache 2.0.
   Tracés repris du paquet npm @material-symbols/svg-400 ; certains sont agrandis, retournés ou barrés.
+  Les icônes des règles du bloc (ic_rule_*.xml) : le chausson, le grimpeur assis et les pans de mur barrés sont
+  dessinés pour Flashboard ; les mains jointes barrées et le texte viennent de Material Symbols ; la boucle et
+  l'aller-retour sont redessinés d'après repeat et swap_vert de Material Symbols.
