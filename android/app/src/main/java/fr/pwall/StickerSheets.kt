@@ -2,14 +2,13 @@ package fr.pwall
 
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.ClipDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
@@ -27,7 +26,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import kotlin.math.roundToInt
 
 /** Ce que les feuilles lisent et modifient du bloc ; l'activité en est le propriétaire. */
 interface StickerHost {
@@ -76,12 +74,8 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                 dialog = null
                 (root.parent as? ViewGroup)?.removeView(root)   // une autre fenêtre le reprendra
             }
-            val r = ctx.dpf(24f)
-            val top = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-            root.background = LayerDrawable(arrayOf(
-                GradientDrawable().apply { setColor(Palette.LINE); cornerRadii = top },
-                GradientDrawable().apply { setColor(Palette.SURFACE); cornerRadii = top },
-            )).apply { setLayerInset(1, 0, ctx.dp(1), 0, 0) }
+            d.window?.setWindowAnimations(android.R.style.Animation_InputMethod)   // la feuille monte du bas
+            root.background = ctx.topSurface()
             dialog = d
             d.show()
         }
@@ -103,52 +97,38 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         LinearLayout.LayoutParams(w, h, weight).apply { marginStart = start; topMargin = top }
 
     /** Une feuille : sa poignée, son titre, ce qu'on lit à droite du titre, puis le corps. */
-    private fun sheet(title: String, trailing: View, body: View) = LinearLayout(ctx).apply {
+    private fun sheet(title: String, trailing: View?, body: View) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(ctx.dp(16), ctx.dp(1), ctx.dp(16), ctx.dp(20))
-        addView(View(ctx).apply { background = shape(Palette.LINE, ctx.dpf(2f)) }, lp(ctx.dp(36), ctx.dp(4), top = ctx.dp(8)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        setPadding(ctx.dp(Dim.S4), 0, ctx.dp(Dim.S4), ctx.dp(Dim.S6))
+        addView(View(ctx).apply { background = shape(Palette.LINE, ctx.dpf(2f)) }, lp(ctx.dp(32), ctx.dp(4), top = ctx.dp(Dim.S4)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        // La rangée du titre fait la hauteur d'un bouton : ses marges sont réduites d'autant.
         addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(ctx.label(title, 18f, Palette.TEXT, bold = true), lp(0, WRAP_CONTENT, 1f))
-            addView(trailing)
-        }, lp(MATCH_PARENT, ctx.dp(32), top = ctx.dp(20)).apply { bottomMargin = ctx.dp(12); marginStart = ctx.dp(2); marginEnd = ctx.dp(2) })
+            addView(ctx.label(title, Type.TITLE, Palette.TEXT, bold = true).apply { letterSpacing = -0.01f }, lp(0, WRAP_CONTENT, 1f))
+            if (trailing != null) addView(trailing)
+        }, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL), top = ctx.dp(10)).apply { bottomMargin = ctx.dp(6) })
         addView(body, lp(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    private fun done() = ctx.label("Terminé", 14f, Palette.ACCENT_TEXT, bold = true).apply {
-        setPadding(ctx.dp(4), ctx.dp(6), ctx.dp(4), ctx.dp(6))
-        setOnClickListener { dismiss() }
+    private fun done() = ctx.textButton("Terminé", Palette.ACCENT_TEXT) { dismiss() }.apply {
+        layoutParams = lp(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = -ctx.dp(Dim.S3) }
     }
 
-    private fun muted(text: String) = ctx.label(text, 13f, Palette.MUTED)
+    private fun muted(text: String, sp: Float = Type.LABEL) = ctx.label(text, sp, Palette.MUTED)
 
-    private fun caption(text: String, aside: String = "") = LinearLayout(ctx).apply {
-        addView(ctx.label(text.uppercase(), 12f, Palette.MUTED).apply { letterSpacing = 0.04f }, lp(0, WRAP_CONTENT, 1f))
-        if (aside.isNotEmpty()) addView(ctx.label(aside, 12f, Palette.MUTED))
-        setPadding(ctx.dp(2), 0, ctx.dp(2), 0)
+    private fun caption(text: String, aside: String) = LinearLayout(ctx).apply {
+        addView(muted(text.uppercase(), Type.CAPTION).apply { letterSpacing = 0.04f }, lp(0, WRAP_CONTENT, 1f))
+        addView(muted(aside, Type.CAPTION))
     }
 
-    private val onFill = blend(Palette.RAISED, Palette.ACCENT)
+    private fun captionLp() = lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(Dim.S4)).apply { bottomMargin = ctx.dp(Dim.S2) }
 
-    /** Fond d'un choix : encadré de vert quand il est actif. */
-    private fun choice(on: Boolean, radius: Float) = ripple(
-        if (on) shape(onFill, radius, stroke = ctx.dp(2), strokeColor = Palette.G1) else shape(Palette.RAISED, radius, stroke = ctx.dp(2), strokeColor = Color.TRANSPARENT), radius,
-    )
+    private val pillRadius get() = ctx.dpf(Dim.CONTROL / 2f)
 
     private fun buttons(remove: () -> Unit) = LinearLayout(ctx).apply {
-        val r = ctx.dpf(24f)
-        fun button(text: String, fill: android.graphics.drawable.Drawable, color: Int, bold: Boolean, run: () -> Unit) = TextView(ctx).apply {
-            this.text = text
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setTextColor(color)
-            typeface = if (bold) Type.BOLD else Type.MEDIUM
-            background = ripple(fill, r)
-            setOnClickListener { run() }
-        }
-        addView(button("Retirer", shape(Palette.RAISED, r), Palette.TEXT, false, remove), lp(0, ctx.dp(48), 1f))
-        addView(button("Terminé", gradientFill(r), Palette.ON_GRAD, true) { dismiss() }, lp(0, ctx.dp(48), 2f, start = ctx.dp(8)))
-    }.also { it.layoutParams = lp(MATCH_PARENT, ctx.dp(48), top = ctx.dp(16)) }
+        addView(ctx.pill("Retirer", bold = false, action = remove), lp(0, ctx.dp(Dim.CONTROL), 1f))
+        addView(ctx.pill("Terminé", primary = true) { dismiss() }, lp(0, ctx.dp(Dim.CONTROL), 2f, start = ctx.dp(Dim.S2)))
+    }.also { it.layoutParams = lp(MATCH_PARENT, ctx.dp(Dim.CONTROL), top = ctx.dp(Dim.S4)) }
 
     /** Retire l'information du bloc et de la photo, puis ferme. */
     private fun removeInfo(kind: StickerKind, clear: BlocMeta) {
@@ -166,13 +146,13 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
             addView(tile("Nom", m.name.takeIf { it.isNotEmpty() }, "Ajouter un nom", null, host.isPlaced(StickerKind.Name)) {
                 if (m.name.isNotEmpty()) host.place(StickerKind.Name)
                 name()
-            }, lp(0, ctx.dp(64), 1f))
+            }, lp(0, ctx.dp(Dim.TILE), 1f))
             addView(tile("Cotation", m.grade?.display, "Choisir", m.grade?.color?.let { GRADE_RGB[it] }, host.isPlaced(StickerKind.Grade)) {
                 if (m.grade != null) host.place(StickerKind.Grade)
                 grade()
-            }, lp(0, ctx.dp(64), 1f, start = ctx.dp(8)))
+            }, lp(0, ctx.dp(Dim.TILE), 1f, start = ctx.dp(Dim.S2)))
         })
-        body.addView(caption("Règles", "Toucher pour poser ou retirer"), lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(16)).apply { bottomMargin = ctx.dp(8) })
+        body.addView(caption("Règles", "Toucher pour poser ou retirer"), captionLp())
         val chips = Rule.values().map { r ->
             val on = r in m.rules && host.isPlaced(StickerKind.OfRule(r))
             chip(r, r.label, on) { toggle(r, on) }
@@ -182,8 +162,8 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         }
         for ((i, pair) in chips.chunked(2).withIndex()) body.addView(LinearLayout(ctx).apply {
             addView(pair[0], lp(0, MATCH_PARENT, 1f))
-            addView(pair.getOrNull(1) ?: View(ctx), lp(0, MATCH_PARENT, 1f, start = ctx.dp(8)))
-        }, lp(MATCH_PARENT, ctx.dp(44), top = if (i == 0) 0 else ctx.dp(8)))
+            addView(pair.getOrNull(1) ?: View(ctx), lp(0, MATCH_PARENT, 1f, start = ctx.dp(Dim.S2)))
+        }, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL), top = if (i == 0) 0 else ctx.dp(Dim.S2)))
         return sheet("Autocollants", done(), body)
     }
 
@@ -202,68 +182,77 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
 
     /** Une case du plateau : ce que le bloc en dit, et si cela figure sur la photo. */
     private fun tile(title: String, value: String?, empty: String, swatch: Int?, onPhoto: Boolean, click: () -> Unit) = FrameLayout(ctx).apply {
-        background = choice(onPhoto, ctx.dpf(20f))
+        background = ctx.choice(onPhoto, ctx.dpf(Dim.R_M))
         setOnClickListener { click() }
         addView(LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(ctx.dp(14), 0, ctx.dp(36), 0)
-            addView(ctx.label(if (value != null && !onPhoto) "$title · pas sur la photo" else title, 12f, Palette.MUTED).apply { setSingleLine() })
+            setPadding(ctx.dp(Dim.S3 + Dim.STROKE_SELECT), 0, ctx.dp(40), 0)
+            addView(muted(if (value != null && !onPhoto) "$title · pas sur la photo" else title, Type.CAPTION).apply { setSingleLine() })
             addView(LinearLayout(ctx).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                if (swatch != null) addView(View(ctx).apply { background = shape(swatch, oval = true, stroke = ctx.dp(1), strokeColor = Palette.SWATCH_EDGE) }, lp(ctx.dp(12), ctx.dp(12)).apply { marginEnd = ctx.dp(6) })
-                addView(ctx.label(value ?: empty, 15f, if (value != null) Palette.TEXT else Palette.MUTED, bold = value != null).apply {
+                if (swatch != null) addView(View(ctx).apply { background = swatch(swatch) }, lp(ctx.dp(12), ctx.dp(12)).apply { marginEnd = ctx.dp(Dim.S2) })
+                addView(ctx.label(value ?: empty, Type.BODY, if (value != null) Palette.TEXT else Palette.MUTED, bold = value != null).apply {
                     setSingleLine()
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    ellipsize = TextUtils.TruncateAt.END
                 })
-            }, lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(2)))
+            }, lp(MATCH_PARENT, WRAP_CONTENT))
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        if (onPhoto) addView(TextView(ctx).apply {
-            text = "✓"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Palette.SURFACE)
-            background = shape(Palette.G1, oval = true)
-        }, FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ctx.dp(12) })
+        if (onPhoto) addView(ImageView(ctx).apply {
+            setImageResource(R.drawable.ic_check)
+            imageTintList = ColorStateList.valueOf(Palette.SURFACE)
+            background = shape(Palette.ACCENT, oval = true)
+            setPadding(ctx.dp(2), ctx.dp(2), ctx.dp(2), ctx.dp(2))
+        }, FrameLayout.LayoutParams(ctx.dp(20), ctx.dp(20), Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = ctx.dp(Dim.S3) })
     }
+
+    private fun swatch(color: Int) = shape(color, oval = true, stroke = ctx.dp(Dim.STROKE_LINE), strokeColor = Palette.SWATCH_EDGE)
 
     /** Une règle (ou le texte libre quand `rule` est nul) : actif quand elle est posée sur la photo. */
     private fun chip(rule: Rule?, text: String, on: Boolean, click: () -> Unit) = LinearLayout(ctx).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(ctx.dp(10), 0, ctx.dp(10), 0)
-        background = choice(on, ctx.dpf(22f))
+        setPadding(ctx.dp(Dim.S3), 0, ctx.dp(Dim.S3), 0)
+        background = ctx.choice(on, pillRadius)
         setOnClickListener { click() }
-        val icon = RuleIcon(ctx, rule)
-        addView(ImageView(ctx).apply { setImageDrawable(icon) }, lp(ctx.dp(20), ctx.dp(20)).apply { marginEnd = ctx.dp(8) })
-        addView(ctx.label(text, 13f, Palette.TEXT).apply {
+        addView(ImageView(ctx).apply { setImageDrawable(RuleIcon(ctx, rule)) }, lp(ctx.dp(Dim.ICON_S), ctx.dp(Dim.ICON_S)).apply { marginEnd = ctx.dp(Dim.S2) })
+        addView(ctx.label(text, Type.LABEL, Palette.TEXT).apply {
             setSingleLine()
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.END
         })
     }
 
     // ---- Nom et texte libre ----
 
     private fun textView(title: String, hint: String, max: Int, value: String, kind: StickerKind, set: (String) -> Unit): View {
-        val count = muted("${value.length} / $max")
+        val count = muted("${value.length} / $max", Type.CAPTION)
         val field = EditText(ctx).apply {
             tag = FIELD
             setText(value)
             this.hint = hint
             setHintTextColor(Palette.MUTED)
             setTextColor(Palette.TEXT)
-            textSize = 17f
-            typeface = Type.BOLD
+            textSize = Type.BODY
+            // L'indication est en moyen, la saisie en gras.
+            fun face(empty: Boolean) { typeface = if (empty) Type.MEDIUM else Type.BOLD }
+            face(value.isEmpty())
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_DONE
             filters = arrayOf(InputFilter.LengthFilter(max))
-            background = shape(Palette.RAISED, ctx.dpf(16f), stroke = ctx.dp(2), strokeColor = Palette.G1)
-            setPadding(ctx.dp(14), 0, ctx.dp(14), 0)
+            fun edge(focused: Boolean) = shape(
+                Palette.RAISED, ctx.dpf(Dim.R_M),
+                stroke = ctx.dp(Dim.STROKE_SELECT), strokeColor = if (focused) Palette.ACCENT else Color.TRANSPARENT,
+            )
+            background = edge(false)
+            setOnFocusChangeListener { _, focused -> background = edge(focused) }
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ctx.dp(Dim.S4), 0, ctx.dp(Dim.S4), 0)
             setOnEditorActionListener { _, _, _ -> dismiss(); true }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: Editable) {
+                    face(s.isEmpty())
                     count.text = "${s.length} / $max"
                     set(s.toString().trim())
                     if (s.isNotBlank()) host.place(kind) else host.unplace(kind)
@@ -272,10 +261,11 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         }
         val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            addView(field, lp(MATCH_PARENT, ctx.dp(52)))
+            addView(field, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL)))
+            addView(count, lp(WRAP_CONTENT, WRAP_CONTENT, top = ctx.dp(Dim.S1)).apply { gravity = Gravity.END; marginEnd = ctx.dp(Dim.S4) })
             addView(buttons { removeInfo(kind, if (kind == StickerKind.Name) host.meta.copy(name = "") else host.meta.copy(note = "")) })
         }
-        return sheet(title, count, body)
+        return sheet(title, null, body)
     }
 
     // ---- Cotation ----
@@ -284,28 +274,36 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         val current = host.meta.grade
         val summary = muted(current?.display ?: "Aucune")
         val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(tabs(system), lp(MATCH_PARENT, ctx.dp(44)))
-        body.addView(if (system == GradeSystem.COLOR) colors(current) else slider(system, summary), lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(16)))
+        body.addView(tabs(system), lp(MATCH_PARENT, ctx.dp(Dim.CONTROL)))
+        body.addView(if (system == GradeSystem.COLOR) colors(current) else slider(system, summary), lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(Dim.S4)))
         body.addView(buttons { removeInfo(StickerKind.Grade, host.meta.copy(grade = null)) })
         return sheet("Cotation", summary, body)
     }
 
+    /** Boutons segmentés : un filet autour et entre les segments, le choisi teinté et coché. */
     private fun tabs(system: GradeSystem) = LinearLayout(ctx).apply {
-        background = shape(Palette.RAISED, ctx.dpf(22f))
-        setPadding(ctx.dp(4), ctx.dp(4), ctx.dp(4), ctx.dp(4))
-        for (s in GradeSystem.values()) addView(TextView(ctx).apply {
-            text = s.label
-            textSize = 13f
-            gravity = Gravity.CENTER
-            val on = s == system
-            setTextColor(if (on) Palette.TEXT else Palette.MUTED)
-            typeface = Type.MEDIUM
-            background = if (on) shape(Palette.SURFACE, ctx.dpf(18f), stroke = ctx.dp(1), strokeColor = Palette.LINE) else null
-            setOnClickListener {
-                lastSystem = s
-                show(gradeView(s))
-            }
-        }, lp(0, MATCH_PARENT, 1f))
+        val line = ctx.dp(Dim.STROKE_LINE)
+        background = shape(Palette.SURFACE, pillRadius, stroke = line, strokeColor = Palette.LINE)
+        clipToOutline = true
+        setPadding(line, line, line, line)
+        for ((i, s) in GradeSystem.values().withIndex()) {
+            if (i > 0) addView(View(ctx).apply { setBackgroundColor(Palette.LINE) }, lp(line, MATCH_PARENT))
+            addView(LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER
+                val on = s == system
+                background = ripple(shape(if (on) blend(Palette.RAISED, Palette.ACCENT) else Color.TRANSPARENT), 0f)
+                setPadding(ctx.dp(Dim.S2), 0, ctx.dp(Dim.S2), 0)
+                if (on) addView(ImageView(ctx).apply {
+                    setImageResource(R.drawable.ic_check)
+                    imageTintList = ColorStateList.valueOf(Palette.TEXT)
+                }, lp(ctx.dp(18), ctx.dp(18)).apply { marginEnd = ctx.dp(Dim.S1) })
+                addView(ctx.label(s.label, Type.LABEL, Palette.TEXT).apply { setSingleLine() })
+                setOnClickListener {
+                    lastSystem = s
+                    show(gradeView(s))
+                }
+            }, lp(WRAP_CONTENT, MATCH_PARENT, 1f))
+        }
     }
 
     private fun setGrade(g: Grade) {
@@ -328,33 +326,28 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
                         show(gradeView(GradeSystem.COLOR))
                     }
                     addView(FrameLayout(ctx).apply {
-                        if (on) background = shape(Color.TRANSPARENT, oval = true, stroke = ctx.dp(2), strokeColor = Palette.TEXT)
-                        addView(View(ctx).apply { background = shape(GRADE_RGB.getValue(c), oval = true, stroke = ctx.dp(1), strokeColor = Palette.SWATCH_EDGE) },
-                            FrameLayout.LayoutParams(ctx.dp(40), ctx.dp(40), Gravity.CENTER))
-                    }, lp(ctx.dp(48), ctx.dp(48)))
-                    addView(ctx.label(c.replaceFirstChar { it.uppercase() }, 12f, if (on) Palette.TEXT else Palette.MUTED))
+                        if (on) background = shape(Color.TRANSPARENT, oval = true, stroke = ctx.dp(Dim.STROKE_SELECT), strokeColor = Palette.TEXT)
+                        addView(View(ctx).apply { background = swatch(GRADE_RGB.getValue(c)) }, FrameLayout.LayoutParams(ctx.dp(36), ctx.dp(36), Gravity.CENTER))
+                    }, lp(ctx.dp(Dim.CONTROL), ctx.dp(Dim.CONTROL)))
+                    addView(ctx.label(c.replaceFirstChar { it.uppercase() }, Type.CAPTION, if (on) Palette.TEXT else Palette.MUTED))
                 }, lp(0, WRAP_CONTENT, 1f))
             }
         })
-        body.addView(caption("Niveau dans la couleur", "Facultatif"), lp(MATCH_PARENT, WRAP_CONTENT, top = ctx.dp(16)).apply { bottomMargin = ctx.dp(8) })
+        body.addView(caption("Niveau dans la couleur", "Facultatif"), captionLp())
         body.addView(LinearLayout(ctx).apply {
-            alpha = if (current?.color == null) 0.4f else 1f
-            for (n in 1..5) addView(TextView(ctx).apply {
-                text = n.toString()
-                textSize = 15f
+            alpha = if (current?.color == null) Palette.DISABLED else 1f
+            for (n in 1..5) addView(ctx.label(n.toString(), Type.BODY, Palette.TEXT, bold = true).apply {
                 gravity = Gravity.CENTER
-                setTextColor(Palette.TEXT)
-                typeface = Type.BOLD
                 val on = current?.level == n
-                background = choice(on, ctx.dpf(22f))
+                background = ctx.choice(on, pillRadius)
                 setOnClickListener {
                     val color = current?.color ?: return@setOnClickListener
                     setGrade(Grade(GradeSystem.COLOR, if (on) color else "$color-$n"))
                     show(gradeView(GradeSystem.COLOR))
                 }
-            }, lp(0, MATCH_PARENT, 1f, start = if (n > 1) ctx.dp(8) else 0))
-        }, lp(MATCH_PARENT, ctx.dp(44)))
-        body.addView(ctx.label("6 couleurs, de la plus facile à la plus dure", 12f, Palette.MUTED), lp(WRAP_CONTENT, WRAP_CONTENT, top = ctx.dp(12)).apply { marginStart = ctx.dp(2) })
+            }, lp(0, MATCH_PARENT, 1f, start = if (n > 1) ctx.dp(Dim.S2) else 0))
+        }, lp(MATCH_PARENT, ctx.dp(Dim.CONTROL)))
+        body.addView(muted("6 couleurs, de la plus facile à la plus dure", Type.CAPTION), lp(WRAP_CONTENT, WRAP_CONTENT, top = ctx.dp(Dim.S3)))
         return body
     }
 
@@ -362,22 +355,19 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
     private fun slider(system: GradeSystem, summary: TextView): View {
         val values = system.values
         val current = host.meta.grade?.takeIf { it.system == system }
-        val big = ctx.label(current?.display ?: "Choisir", 34f, if (current != null) Palette.TEXT else Palette.MUTED, bold = true).apply { gravity = Gravity.CENTER }
+        val big = ctx.label(current?.display ?: "Choisir", Type.VALUE, if (current != null) Palette.TEXT else Palette.MUTED, bold = true).apply { gravity = Gravity.CENTER }
+        val side = ctx.dp(14)
         val seek = SeekBar(ctx).apply {
             max = values.lastIndex
             progress = values.indexOf(current?.value).takeIf { it >= 0 } ?: values.indexOf(if (system == GradeSystem.FONT) "6A" else "V4")
-            setPadding(ctx.dp(14), 0, ctx.dp(14), 0)
+            setPadding(side, 0, side, 0)
             splitTrack = false
-            progressDrawable = LayerDrawable(arrayOf(
-                shape(Palette.RAISED, ctx.dpf(3f)),
-                ClipDrawable(gradientFill(ctx.dpf(3f)), Gravity.START, ClipDrawable.HORIZONTAL),
-            )).apply {
-                setId(0, android.R.id.background)
-                setId(1, android.R.id.progress)
-                for (i in 0..1) { setLayerHeight(i, ctx.dp(6)); setLayerGravity(i, Gravity.CENTER_VERTICAL) }
-            }
-            thumb = shape(Palette.SURFACE, oval = true, stroke = ctx.dp(2), strokeColor = Palette.G1).apply { setSize(ctx.dp(28), ctx.dp(28)) }
-            thumbOffset = ctx.dp(14)
+            background = null   // pas de halo autour de la poignée
+            progressDrawable = SliderTrack(ctx)
+            thumb = SliderHandle(ctx)
+            progressTintList = null
+            thumbTintList = null
+            thumbOffset = thumb.intrinsicWidth / 2
         }
         fun commit(i: Int) {
             val g = Grade(system, values[i])
@@ -399,11 +389,11 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             addView(big, lp(MATCH_PARENT, WRAP_CONTENT))
-            addView(seek, lp(MATCH_PARENT, ctx.dp(44), top = ctx.dp(8)))
+            addView(seek, lp(MATCH_PARENT, ctx.dp(Dim.SLIDER_HANDLE_H), top = ctx.dp(Dim.S2)))
             addView(LinearLayout(ctx).apply {
-                setPadding(ctx.dp(14), 0, ctx.dp(14), 0)
-                addView(ctx.label(values.first(), 12f, Palette.MUTED), lp(0, WRAP_CONTENT, 1f))
-                addView(ctx.label(values.last(), 12f, Palette.MUTED))
+                setPadding(side, 0, side, 0)
+                addView(muted(values.first(), Type.CAPTION), lp(0, WRAP_CONTENT, 1f))
+                addView(muted(values.last(), Type.CAPTION))
             }, lp(MATCH_PARENT, WRAP_CONTENT))
         }
     }

@@ -15,9 +15,12 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.PaintDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.ShapeDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -151,6 +154,59 @@ fun shape(fill: Int, radius: Float = 0f, oval: Boolean = false, stroke: Int = 0,
 fun ripple(content: Drawable, radius: Float, oval: Boolean = false) =
     RippleDrawable(ColorStateList.valueOf(Palette.PRESS), content, shape(Color.WHITE, radius, oval))
 
+/** Fond d'un choix en pilule ou en case : teinté et cerclé de `color` quand il est actif ; le filet est là au repos aussi, rien ne bouge. */
+fun Context.choice(on: Boolean, radius: Float, color: Int = Palette.ACCENT) = ripple(
+    shape(
+        if (on) blend(Palette.RAISED, color) else Palette.RAISED, radius,
+        stroke = dp(Dim.STROKE_SELECT), strokeColor = if (on) color else Color.TRANSPARENT,
+    ),
+    radius,
+)
+
+/** Onde d'un bouton sans fond : la cible fait `Dim.CONTROL`, la couche de pression `Dim.PRESS_LAYER`. */
+fun Context.pressLayer(oval: Boolean = false): Drawable {
+    val r = dpf(Dim.PRESS_LAYER / 2f)
+    val inset = dp((Dim.CONTROL - Dim.PRESS_LAYER) / 2)
+    return InsetDrawable(ripple(shape(Color.TRANSPARENT, r, oval), r, oval), if (oval) inset else 0, inset, if (oval) inset else 0, inset)
+}
+
+/** Bouton en pilule : principal (dégradé) ou secondaire (`RAISED`), icône facultative et libellé. */
+fun Context.pill(
+    text: String, icon: Int = 0, primary: Boolean = false, height: Int = Dim.CONTROL, sp: Float = Type.LABEL,
+    bold: Boolean = true, pad: Int = Dim.S6, action: () -> Unit,
+) = LinearLayout(this).apply {
+    val r = dpf(height / 2f)
+    gravity = Gravity.CENTER
+    background = ripple(if (primary) gradientFill(r) else shape(Palette.RAISED, r), r)
+    setPadding(dp(pad), 0, dp(pad), 0)
+    if (icon != 0) addView(ImageView(context).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(Palette.TEXT)
+    }, (if (height >= Dim.CONTROL_L) Dim.ICON else Dim.ICON_S).let { LinearLayout.LayoutParams(dp(it), dp(it)).apply { marginEnd = dp(Dim.S2) } })
+    addView(label(text, sp, Palette.TEXT, bold).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
+    setOnClickListener { action() }
+}
+
+/** Bouton texte, sans fond. */
+fun Context.textButton(text: String, color: Int, action: () -> Unit) = label(text, Type.LABEL, color, bold = true).apply {
+    gravity = Gravity.CENTER
+    minHeight = dp(Dim.CONTROL)
+    minimumWidth = dp(Dim.CONTROL)
+    background = pressLayer()
+    setPadding(dp(Dim.S3), 0, dp(Dim.S3), 0)
+    setOnClickListener { action() }
+}
+
+/** Surface qui monte du bas (panneau, feuille) : coins hauts arrondis, filet en haut. */
+fun Context.topSurface(): Drawable {
+    val r = dpf(Dim.R_L)
+    val top = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    return LayerDrawable(arrayOf(
+        GradientDrawable().apply { setColor(Palette.LINE); cornerRadii = top },
+        GradientDrawable().apply { setColor(Palette.SURFACE); cornerRadii = top },
+    )).apply { setLayerInset(1, 0, dp(Dim.STROKE_LINE), 0, 0) }
+}
+
 /** Une ligne de menu : son icône, son titre et ce à quoi elle sert. */
 class MenuAction(val icon: Int, val title: String, val detail: String, val run: () -> Unit)
 
@@ -160,22 +216,21 @@ fun actionMenu(anchor: View, actions: List<MenuAction>) {
     val popup = PopupWindow(ctx)
     popup.contentView = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(ctx.dp(6), ctx.dp(6), ctx.dp(6), ctx.dp(6))
+        setPadding(ctx.dp(Dim.S2), ctx.dp(Dim.S2), ctx.dp(Dim.S2), ctx.dp(Dim.S2))
         for (a in actions) addView(LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = ripple(shape(Color.TRANSPARENT, ctx.dpf(14f)), ctx.dpf(14f))
-            setPadding(ctx.dp(8), ctx.dp(8), ctx.dp(14), ctx.dp(8))
+            minimumHeight = ctx.dp(Dim.MENU_ROW)
+            background = ripple(shape(Color.TRANSPARENT, ctx.dpf(Dim.R_S)), ctx.dpf(Dim.R_S))
+            setPadding(ctx.dp(Dim.S3), ctx.dp(Dim.S1), ctx.dp(Dim.S3), ctx.dp(Dim.S1))
             addView(ImageView(ctx).apply {
                 setImageResource(a.icon)
                 imageTintList = ColorStateList.valueOf(Palette.TEXT)
-                background = shape(Palette.RAISED, oval = true)
-                setPadding(ctx.dp(10), ctx.dp(10), ctx.dp(10), ctx.dp(10))
-            }, LinearLayout.LayoutParams(ctx.dp(44), ctx.dp(44)))
+            }, LinearLayout.LayoutParams(ctx.dp(Dim.ICON), ctx.dp(Dim.ICON)))
             addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(ctx.label(a.title, 15f, Palette.TEXT))
-                addView(ctx.label(a.detail, 12f, Palette.MUTED))
-            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = ctx.dp(12) })
+                addView(ctx.label(a.title, Type.BODY, Palette.TEXT))
+                addView(ctx.label(a.detail, Type.CAPTION, Palette.MUTED))
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = ctx.dp(Dim.S3) })
             setOnClickListener {
                 popup.dismiss()
                 a.run()
@@ -183,12 +238,12 @@ fun actionMenu(anchor: View, actions: List<MenuAction>) {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
     // Le fond est celui de la fenêtre : c'est son contour arrondi qui porte l'ombre.
-    popup.setBackgroundDrawable(shape(Palette.SURFACE, ctx.dpf(20f), stroke = ctx.dp(1), strokeColor = Palette.LINE))
-    popup.elevation = ctx.dpf(12f)
-    popup.width = ctx.dp(272)
+    popup.setBackgroundDrawable(shape(Palette.SURFACE, ctx.dpf(Dim.R_M), stroke = ctx.dp(Dim.STROKE_LINE), strokeColor = Palette.LINE))
+    popup.elevation = ctx.dpf(Dim.ELEV_FLOAT)
+    popup.width = ctx.dp(Dim.MENU_W)
     popup.height = WRAP_CONTENT
     popup.isFocusable = true
-    popup.showAsDropDown(anchor, 0, ctx.dp(4), Gravity.END)
+    popup.showAsDropDown(anchor, 0, ctx.dp(Dim.S1), Gravity.END)
 }
 
 /** Fond en dégradé vert, vert citron, jaune, de gauche à droite. */

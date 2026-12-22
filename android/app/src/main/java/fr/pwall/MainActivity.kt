@@ -14,10 +14,6 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.PaintDrawable
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
@@ -171,25 +167,11 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    /** Bouton en pilule : icône facultative et texte ; `fill` en est le fond. */
-    private fun pill(text: String, icon: Int, fill: Drawable, height: Int, sp: Float, bold: Boolean = false, tint: Int = Palette.MUTED, action: () -> Unit) =
-        LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            background = ripple(fill, dpf(height / 2f))
-            setPadding(dp(12), 0, dp(12), 0)
-            if (icon != 0) addView(ImageView(context).apply {
-                setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(tint)
-            }, LinearLayout.LayoutParams(dp(if (height > 50) 22 else 18), dp(if (height > 50) 22 else 18)).apply { marginEnd = dp(if (height > 50) 10 else 6) })
-            addView(label(text, sp, if (fill is PaintDrawable) Palette.ON_GRAD else Palette.TEXT, bold))
-            setOnClickListener { action() }
-        }
-
     private fun iconButton(res: Int, description: String, action: (View) -> Unit) = ImageButton(this).apply {
         setImageResource(res)
         imageTintList = ColorStateList.valueOf(Palette.TEXT)
         contentDescription = description
-        background = ripple(shape(Color.TRANSPARENT, oval = true), dpf(22f), oval = true)
+        background = pressLayer(oval = true)
         setOnClickListener { action(it) }
     }
 
@@ -205,14 +187,14 @@ class MainActivity : ComponentActivity() {
 
     private fun topBar() = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8), 0, dp(8), 0)
-        val title = label("Flashboard", 20f, Palette.TEXT, bold = true).apply { letterSpacing = -0.01f; gradientText() }
-        subtitle = label(NO_HOLD, 12f, Palette.MUTED).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
+        setPadding(dp(Dim.S2), 0, dp(Dim.S1), 0)
+        val title = label("Flashboard", Type.TITLE, Palette.TEXT, bold = true).apply { letterSpacing = -0.01f; gradientText() }
+        subtitle = label(NO_HOLD, Type.CAPTION, Palette.MUTED).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
         // Le titre ramène à l'accueil.
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            background = ripple(shape(Color.TRANSPARENT, dpf(12f)), dpf(12f))
+            setPadding(dp(Dim.S2), dp(Dim.S1), dp(Dim.S2), dp(Dim.S1))
+            background = ripple(shape(Color.TRANSPARENT, dpf(Dim.R_S)), dpf(Dim.R_S))
             contentDescription = "Revenir à l'accueil"
             addView(title)
             addView(subtitle)
@@ -220,27 +202,28 @@ class MainActivity : ComponentActivity() {
         }, params(WRAP_CONTENT, WRAP_CONTENT))
         addView(View(context), params(0, 0, 1f))
         // Un bouton par intention : faire entrer, garder, envoyer.
-        addView(iconButton(R.drawable.ic_open, "Ouvrir") { chooseSource() }, params(dp(44), dp(44)))
-        addView(iconButton(R.drawable.ic_save, "Enregistrer") { save(it) }, params(dp(44), dp(44)))
-        addView(iconButton(R.drawable.ic_share, "Partager") { share(it) }, params(dp(44), dp(44)))
+        val side = dp(Dim.CONTROL)
+        addView(iconButton(R.drawable.ic_open, "Ouvrir") { chooseSource() }, params(side, side))
+        addView(iconButton(R.drawable.ic_save, "Enregistrer") { save(it) }, params(side, side))
+        addView(iconButton(R.drawable.ic_share, "Partager") { share(it) }, params(side, side))
         // Outils de mise au point : absents de la version release.
-        if (BuildConfig.DEBUG) addView(iconButton(R.drawable.ic_more, "Mesures") { measures.visibility = if (measures.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, params(dp(44), dp(44)))
+        if (BuildConfig.DEBUG) addView(iconButton(R.drawable.ic_more, "Mesures") { measures.visibility = if (measures.visibility == View.VISIBLE) View.GONE else View.VISIBLE }, params(side, side))
     }
 
     private fun panel() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val r = dpf(24f)
-        val top = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        background = LayerDrawable(arrayOf(
-            GradientDrawable().apply { setColor(Palette.LINE); cornerRadii = top },
-            GradientDrawable().apply { setColor(Palette.SURFACE); cornerRadii = top },
-        )).apply { setLayerInset(1, 0, dp(1), 0, 0) }
-        setPadding(dp(16), dp(12) + dp(1), dp(16), dp(18))
-        hintView = label(IDLE_HINT, 13f, Palette.MUTED).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }
-        addView(hintView, params(MATCH_PARENT, dp(20)).apply { setMargins(dp(2), dp(2), dp(2), dp(10)) })
-        addView(chipRow(), params(MATCH_PARENT, dp(48)))
-        addView(actionRow(), params(MATCH_PARENT, dp(44), top = dp(10)))
-        addView(measuresPanel(), params(MATCH_PARENT, WRAP_CONTENT, top = dp(10)))
+        background = topSurface()
+        setPadding(dp(Dim.S4), dp(Dim.STROKE_LINE), dp(Dim.S4), dp(Dim.S4))
+        // Hauteur fixe où tiennent deux lignes : un message long ne doit pas déplacer la photo.
+        hintView = label(IDLE_HINT, Type.LABEL, Palette.MUTED).apply {
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        addView(hintView, params(MATCH_PARENT, dp(Dim.CONTROL)))
+        addView(chipRow(), params(MATCH_PARENT, dp(Dim.CONTROL)))
+        addView(actionRow(), params(MATCH_PARENT, dp(Dim.CONTROL), top = dp(Dim.S2)))
+        addView(measuresPanel(), params(MATCH_PARENT, WRAP_CONTENT, top = dp(Dim.S2)))
     }
 
     private fun chipRow() = LinearLayout(this).apply {
@@ -249,11 +232,11 @@ class MainActivity : ComponentActivity() {
                 gravity = Gravity.CENTER
                 clipChildren = false
                 addView(dot(role, 10f))
-                addView(label(role.label, 14f, Palette.TEXT))
+                addView(label(role.label, Type.LABEL, Palette.TEXT).apply { setSingleLine() })
                 setOnClickListener { chooseRole(role) }
             }
             chips[role] = chip
-            addView(chip, params(0, MATCH_PARENT, 1f, start = if (i > 0) dp(8) else 0))
+            addView(chip, params(0, MATCH_PARENT, 1f, start = if (i > 0) dp(Dim.S2) else 0))
         }
     }
 
@@ -266,28 +249,24 @@ class MainActivity : ComponentActivity() {
 
     private fun styleChips() {
         val on = if (reading) null else selectedRole ?: brush
-        for ((role, chip) in chips) {
-            val r = dpf(24f)
-            val fill = if (role == on) shape(blend(Palette.RAISED, role.color), r, stroke = dp(2), strokeColor = role.color)
-            else shape(Palette.RAISED, r, stroke = dp(2), strokeColor = Color.TRANSPARENT)
-            chip.background = ripple(fill, r)
-        }
+        for ((role, chip) in chips) chip.background = choice(role == on, dpf(Dim.CONTROL / 2f), role.color)
     }
 
     private fun actionRow() = LinearLayout(this).apply {
         actions = this
-        val raised = { shape(Palette.RAISED, dpf(22f)) }
-        val undo = pill("Annuler", R.drawable.ic_undo, raised(), 44, 13f) { undo() }.apply { setPadding(dp(8), 0, dp(8), 0) }
+        fun action(text: String, icon: Int, run: () -> Unit) = pill(text, icon, bold = false, pad = Dim.S2, action = run)
+        fun place(button: View, weight: Float = 1f) = addView(button, params(0, MATCH_PARENT, weight, start = if (childCount > 0) dp(Dim.S2) else 0))
+        val undo = action("Annuler", R.drawable.ic_undo) { undo() }
         undoText = undo.getChildAt(1) as TextView
-        addView(undo, params(0, MATCH_PARENT, 1f))
-        altPill = pill("Autre contour", 0, raised(), 44, 13f) { otherContour() }
-        addView(altPill, params(0, MATCH_PARENT, 1f, start = dp(8)))
-        mergePill = pill("Fusionner", 0, raised(), 44, 13f) { setMerging(!merging) }
-        addView(mergePill, params(0, MATCH_PARENT, 1f, start = dp(8)))
-        clearPill = pill("Effacer", R.drawable.ic_delete, raised(), 44, 13f) { confirmClear() }.apply { setPadding(dp(8), 0, dp(8), 0) }
-        addView(clearPill, params(0, MATCH_PARENT, 1f, start = dp(8)))
-        stickerPill = pill("Autocollants", R.drawable.ic_sticker, raised(), 44, 13f) { sheets.tray() }.apply { setPadding(dp(8), 0, dp(8), 0) }
-        addView(stickerPill, params(0, MATCH_PARENT, 1.4f, start = dp(8)))
+        place(undo)
+        altPill = action("Autre contour", 0) { otherContour() }
+        place(altPill, 1.25f)   // le libellé le plus long de la rangée
+        mergePill = action("Fusionner", 0) { setMerging(!merging) }
+        place(mergePill)
+        clearPill = action("Effacer", R.drawable.ic_delete) { confirmClear() }
+        place(clearPill)
+        stickerPill = action("Autocollants", R.drawable.ic_sticker) { sheets.tray() }
+        place(stickerPill, 1.4f)
     }
 
     /** Sans sélection : Annuler, Effacer et Autocollants. Avec une prise sélectionnée : Retirer, Autre contour et Fusionner. */
@@ -300,10 +279,7 @@ class MainActivity : ComponentActivity() {
         clearPill.visibility = if (sel) View.GONE else View.VISIBLE
         stickerPill.visibility = if (sel) View.GONE else View.VISIBLE
         if (!sel) merging = false
-        val r = dpf(22f)
-        mergePill.background = ripple(
-            if (merging) shape(blend(Palette.RAISED, Palette.ACCENT), r, stroke = dp(Dim.STROKE_SELECT), strokeColor = Palette.ACCENT) else shape(Palette.RAISED, r), r,
-        )
+        mergePill.background = choice(merging, dpf(Dim.CONTROL / 2f))
     }
 
     /** Mode fusion : le prochain toucher est réuni à la prise sélectionnée. */
@@ -316,24 +292,27 @@ class MainActivity : ComponentActivity() {
     private fun measuresPanel() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        background = shape(Palette.RAISED, dpf(16f))
-        setPadding(dp(12), dp(8), dp(12), dp(10))
-        val tint = ColorStateList.valueOf(Palette.G2)
+        background = shape(Palette.RAISED, dpf(Dim.R_M))
+        setPadding(dp(Dim.S3), dp(Dim.S2), dp(Dim.S3), dp(Dim.S2))
+        val tint = ColorStateList.valueOf(Palette.ACCENT)
         fun box(text: String, checked: Boolean) = CheckBox(context).apply {
             this.text = text; isChecked = checked; buttonTintList = tint; setTextColor(Palette.TEXT)
         }
         zoomBox = box("Zoom", true)
         quantBox = box("Quantifié", true).apply { setOnClickListener { reloadModel() } }
         nnapiBox = box("NNAPI", false).apply { setOnClickListener { reloadModel() } }
-        val grid = pill("Grille", 0, shape(Palette.SURFACE, dpf(18f)), 36, 13f) { encodeGrid() }
+        val grid = pill("Grille") { encodeGrid() }.apply {
+            val r = dpf(Dim.CONTROL / 2f)
+            background = ripple(shape(Palette.SURFACE, r), r)
+        }
         addView(row(zoomBox, quantBox, nnapiBox, grid))
         status = TextView(context).apply {
             typeface = Typeface.MONOSPACE
-            textSize = 11f
+            textSize = Type.CAPTION
             setTextColor(Palette.MUTED)
             setLines(6)
         }
-        addView(status, params(MATCH_PARENT, WRAP_CONTENT, top = dp(6)))
+        addView(status, params(MATCH_PARENT, WRAP_CONTENT, top = dp(Dim.S2)))
         measures = this
     }
 
@@ -347,30 +326,33 @@ class MainActivity : ComponentActivity() {
             fitsSystemWindows = true
             clipChildren = false      // la lueur du bouton et des pastilles déborde de leurs limites
             clipToPadding = false
-            setPadding(dp(32), 0, dp(32), 0)
-            addView(label("Flashboard", 44f, Palette.TEXT, bold = true).apply { letterSpacing = -0.03f; gradientText() })
-            addView(label("Photographiez un mur, touchez les prises, composez votre bloc.", 16f, Palette.MUTED).apply {
+            setPadding(dp(Dim.S8), 0, dp(Dim.S8), 0)
+            addView(label("Flashboard", Type.DISPLAY, Palette.TEXT, bold = true).apply { letterSpacing = -0.03f; gradientText() })
+            addView(label("Photographiez un mur, touchez les prises, composez votre bloc.", Type.BODY, Palette.MUTED).apply {
                 gravity = Gravity.CENTER
                 maxWidth = dp(270)
-            }, params(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(0, dp(10), 0, dp(36)) })
-            val primary = pill("Prendre une photo", R.drawable.ic_camera, gradientFill(dpf(28f)), 56, 16f, bold = true, tint = Palette.ON_GRAD) { shoot() }
+            }, params(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(0, dp(Dim.S3), 0, dp(Dim.S8)) })
+            fun large(text: String, icon: Int = 0, primary: Boolean = false, action: () -> Unit) =
+                pill(text, icon, primary, Dim.CONTROL_L, Type.BODY, action = action)
+            val primary = large("Prendre une photo", R.drawable.ic_camera, primary = true) { shoot() }
             // La lueur est une vue plus grande, glissée sous le bouton par des marges négatives.
-            val glow = dp(24)
+            val glow = dp(Dim.S6)
+            val drop = dp(Dim.S2)
             addView(FrameLayout(context).apply {
-                background = GlowDrawable(Palette.G2, glow.toFloat(), dpf(8f), dpf(28f))
-                setPadding(glow, glow, glow, glow + dp(8))
-                addView(primary, FrameLayout.LayoutParams(MATCH_PARENT, dp(56)))
-            }, params(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(-glow, -glow, -glow, -glow - dp(8)) })
-            addView(pill("Choisir dans la galerie", 0, shape(Palette.RAISED, dpf(28f)), 56, 16f, bold = true) { pickImage.launch("image/*") }, params(MATCH_PARENT, dp(56), top = dp(12)))
-            addView(pill("Ouvrir un bloc (.fb)", 0, shape(Palette.RAISED, dpf(28f)), 56, 16f, bold = true) { pickBloc.launch(arrayOf("*/*")) }, params(MATCH_PARENT, dp(56), top = dp(12)))
+                background = GlowDrawable(Palette.G2, glow.toFloat(), drop.toFloat(), dpf(Dim.CONTROL_L / 2f))
+                setPadding(glow, glow, glow, glow + drop)
+                addView(primary, FrameLayout.LayoutParams(MATCH_PARENT, dp(Dim.CONTROL_L)))
+            }, params(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(-glow, -glow, -glow, -glow - drop) })
+            addView(large("Choisir dans la galerie") { pickImage.launch("image/*") }, params(MATCH_PARENT, dp(Dim.CONTROL_L), top = dp(Dim.S3)))
+            addView(large("Ouvrir un bloc (.fb)") { pickBloc.launch(arrayOf("*/*")) }, params(MATCH_PARENT, dp(Dim.CONTROL_L), top = dp(Dim.S3)))
             addView(LinearLayout(context).apply {
                 clipChildren = false
-                setPadding(0, dp(8), 0, dp(8))
+                setPadding(0, dp(Dim.S2), 0, dp(Dim.S2))
                 for ((i, role) in Role.values().withIndex()) {
-                    addView(dot(role, 8f).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = if (i > 0) dp(10) else 0 })
-                    addView(label(role.label, 12f, Palette.MUTED))
+                    addView(dot(role, 8f).apply { (layoutParams as LinearLayout.LayoutParams).marginStart = if (i > 0) dp(Dim.S2) else 0 })
+                    addView(label(role.label, Type.CAPTION, Palette.MUTED))
                 }
-            }, params(WRAP_CONTENT, WRAP_CONTENT, top = dp(22)))
+            }, params(WRAP_CONTENT, WRAP_CONTENT, top = dp(Dim.S4)))
         }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
