@@ -1,0 +1,3 @@
+Autocollants sur la photo : nom du bloc, cotation (Arkose, Fontainebleau, V) et règles, à déplacer, redimensionner et tourner au doigt ; trois styles au toucher.
+Nouvelle interface : icônes, boutons, feuilles et dialogues harmonisés.
+Le nom, la cotation, les règles et les autocollants sont enregistrés dans le fichier .fb et figurent sur l'image exportée.

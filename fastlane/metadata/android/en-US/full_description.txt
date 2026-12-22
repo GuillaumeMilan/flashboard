@@ -7,6 +7,7 @@ Flashboard lets you set a boulder problem on a spray wall, the way a connected b
 <li>Give it a role: start (green), hand hold (blue), foot (yellow), finish (red).</li>
 <li>Fix it if needed: another outline, merging two detections, removal.</li>
 <li>Switch to reading mode to browse the photo without changing anything.</li>
+<li>Put stickers on the photo: the problem's name, its grade (gym colours, Fontainebleau or V) and its rules (no foot, no match, sit start…). Drag, resize and rotate them with your fingers.</li>
 </ul>
 
 <b>Share and keep</b>

@@ -1,0 +1,3 @@
+Stickers on the photo: problem name, grade (gym colours, Fontainebleau, V) and rules; drag, resize and rotate them; tap to switch between three styles.
+Refreshed interface: consistent icons, buttons, sheets and dialogs.
+Name, grade, rules and stickers are saved in the .fb file and appear on the exported image.

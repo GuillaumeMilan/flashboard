@@ -7,6 +7,7 @@ Flashboard sert à composer un bloc sur un mur d'escalade chargé de prises (spr
 <li>Donnez-lui un rôle : départ (vert), prise (bleu), pied (jaune), fin (rouge).</li>
 <li>Corrigez si besoin : autre contour, fusion de deux détections, retrait.</li>
 <li>Passez en lecture pour parcourir la photo sans rien modifier.</li>
+<li>Posez des autocollants sur la photo : le nom du bloc, sa cotation (Arkose, Fontainebleau ou V) et ses règles (no foot, no match, départ assis…). Ils se déplacent, se redimensionnent et se tournent au doigt.</li>
 </ul>
 
 <b>Partager et conserver</b>
