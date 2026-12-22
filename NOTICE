@@ -18,5 +18,7 @@ ONNX Runtime (com.microsoft.onnxruntime:onnxruntime-android)
 Bibliothèques AndroidX (androidx.core, androidx.activity)
   Copyright The Android Open Source Project. Licence Apache 2.0.
 
-Icônes de l'interface (android/app/src/main/res/drawable/ic_*.xml, sauf ic_launcher_foreground)
-  Material Icons, Google. Licence Apache 2.0.
+Icônes de l'interface (android/app/src/main/res/drawable/ic_*.xml, sauf ic_launcher_foreground,
+ic_rule_feet_open et ic_rule_no_foot, dessinées pour Flashboard)
+  Material Symbols (Rounded, graisse 400, variante pleine), Google. Licence Apache 2.0.
+  Tracés repris du paquet npm @material-symbols/svg-400 ; certains sont agrandis, retournés ou barrés.

@@ -233,7 +233,7 @@ class StickerSheets(private val ctx: Context, private val host: StickerHost) {
         setPadding(ctx.dp(10), 0, ctx.dp(10), 0)
         background = choice(on, ctx.dpf(22f))
         setOnClickListener { click() }
-        val icon = RuleIcon(ctx, rule).apply { background = if (on) onFill else Palette.RAISED }
+        val icon = RuleIcon(ctx, rule)
         addView(ImageView(ctx).apply { setImageDrawable(icon) }, lp(ctx.dp(20), ctx.dp(20)).apply { marginEnd = ctx.dp(8) })
         addView(ctx.label(text, 13f, Palette.TEXT).apply {
             setSingleLine()

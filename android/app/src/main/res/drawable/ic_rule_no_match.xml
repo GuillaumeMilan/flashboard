@@ -1,32 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Grille de 24, trait de 2, bouts ronds : la teinte vient de l'appelant. -->
+<!-- Material Symbols Rounded : folded_hands, barré de la barre de mic_off avec réserve. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
-    <path
-        android:pathData="M4,5.75 a2.75,2.75 0 0 1 5.5,0 V12.25 a2.75,2.75 0 0 1 -5.5,0 z"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M14.5,5.75 a2.75,2.75 0 0 1 5.5,0 V12.25 a2.75,2.75 0 0 1 -5.5,0 z"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M9.5,11.5 l1.6,-1.8 M14.5,11.5 l-1.6,-1.8"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M2.5,19.5 h19"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="3"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+    <group android:translateY="960">
+        <group>
+            <clip-path android:pathData="M0,-801L801,0L0,0ZM87,-960L960,-960L960,-87Z" />
+            <path android:fillColor="#FFFFFFFF" android:pathData="M593-80q-8 0-15-3.5T567-94l-58-92q-5-8-7-16t-2-16v-247q0-37 14.5-68t46.5-31q8 0 13.5 4t9.5 10l56 106v104q0 8 6 14t14 6q8 0 14-6t6-14v-101q0-8-1.5-14.5T673-469L534-727q-18-34-16.5-71.5T539-869q9-11 23.5-12t23.5 10l241 281q6 8 10 16t5 18l35 444q1 13-7 22.5T848-80H593Zm-481 0q-14 0-22-9.5T83-112l35-444q1-10 5-18t10-16l241-281q9-11 23-10.5t23 11.5q20 33 22 71t-16 72L287-469q-4 7-5.5 13.5T280-441v101q0 8 6 14t14 6q8 0 14-6t6-14v-104l56-106q4-7 9.5-11t13.5-4q32 0 46.5 31.5T460-465v247q0 8-2 16t-7 16l-58 92q-4 7-11 10.5T367-80H112Z" />
+        </group>
+        <path android:fillColor="#FFFFFFFF" android:pathData="M812-74L55-831q-8-8-8-19t8-19q8-8 19-8t19 8l757 757q8 8 8 19t-8 19q-8 8-19 8t-19-8Z" />
+    </group>
 </vector>

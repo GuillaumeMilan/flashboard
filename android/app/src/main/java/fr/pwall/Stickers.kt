@@ -36,37 +36,24 @@ fun stickerContent(kind: StickerKind, meta: BlocMeta): StickerContent? = when (k
     is StickerKind.OfRule -> if (kind.rule in meta.rules) StickerContent(kind, kind.rule.label, rule = kind.rule) else null
 }
 
-/** L'icône d'une règle (ou l'astérisque du texte libre) : un dessin de grille 24, teinté, avec sa barre d'interdiction. */
+/** L'icône d'une règle (ou du texte libre), teintée. */
 class RuleIcon(ctx: Context, rule: Rule?) : Drawable() {
     private val base = ContextCompat.getDrawable(ctx, iconOf(rule))!!.mutate()
-    private val bar = if (rule in BARRED) ContextCompat.getDrawable(ctx, R.drawable.ic_rule_bar)!!.mutate() else null
-    private val knock = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     var ink = Palette.TEXT
-    /** Le fond sur lequel l'icône est posée : la barre y découpe une réserve. */
-    var background = Color.WHITE
     /** Pixels écran par unité des limites : un dessin vectoriel se rastérise à la taille de ses limites, il faut la lui donner pour qu'il reste net. */
     var detail = 1f
 
     override fun draw(c: Canvas) {
         val b = bounds
         val d = detail.coerceIn(1f, 24f)
-        c.save()
+        val saved = c.save()
         c.translate(b.left.toFloat(), b.top.toFloat())
         c.scale(1f / d, 1f / d)
         val s = (min(b.width(), b.height()) * d).roundToInt()
         base.setBounds(0, 0, s, s)
         base.setTint(ink)
         base.draw(c)
-        if (bar != null) {
-            val u = s / 24f
-            knock.color = background
-            knock.strokeWidth = 4f * u
-            c.drawLine(4.5f * u, 20.5f * u, 20.5f * u, 3.5f * u, knock)
-            bar.setBounds(0, 0, s, s)
-            bar.setTint(ink)
-            bar.draw(c)
-        }
-        c.restore()
+        c.restoreToCount(saved)
     }
 
     override fun setAlpha(alpha: Int) {}
@@ -75,13 +62,11 @@ class RuleIcon(ctx: Context, rule: Rule?) : Drawable() {
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 
     private companion object {
-        val BARRED = setOf(Rule.NO_FOOT, Rule.NO_MATCH, Rule.NO_ARETE)
-
         fun iconOf(rule: Rule?) = when (rule) {
             Rule.FEET_OPEN -> R.drawable.ic_rule_feet_open
             Rule.NO_FOOT -> R.drawable.ic_rule_no_foot
             Rule.NO_MATCH -> R.drawable.ic_rule_no_match
-            Rule.SIT_START -> R.drawable.ic_rule_sit_start
+            Rule.SIT_START -> R.drawable.ic_rule_sit_start   // provisoire : une icône propre est dessinée à part
             Rule.LOOP -> R.drawable.ic_rule_loop
             Rule.UP_DOWN -> R.drawable.ic_rule_up_down
             Rule.NO_ARETE -> R.drawable.ic_rule_no_arete
@@ -197,7 +182,6 @@ class StickerPainter(private val ctx: Context) {
             else -> {
                 val icon = icons.getOrPut(content.rule) { RuleIcon(ctx, content.rule) }
                 icon.ink = Palette.TEXT
-                icon.background = Color.WHITE
                 icon.detail = pixels
                 val ix = if (compact) -10f else -w / 2 + 10f
                 icon.setBounds(0, 0, 20, 20)

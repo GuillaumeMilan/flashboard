@@ -1,22 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Grille de 24, trait de 2, bouts ronds : la teinte vient de l'appelant. -->
+<!-- Chausson d'escalade (pieds-libres.svg), dessiné pour Flashboard. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <group android:translateX="-1.5" android:translateY="1.5">
-    <path
-        android:pathData="M5,5 h5.5 v3.2 c0,1.6 1,2.8 2.6,3.3 l3.6,1.1 c1.9,0.6 3.3,2 3.3,3.6 c0,1 -0.8,1.8 -1.8,1.8 H7.5 A2.5,2.5 0 0 1 5,15.5 z"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    </group>
-    <path
-        android:pathData="M19,2.5 v6 M16,5.5 h6"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M9.57 7.98L9.66 7.88L9.77 7.79L9.89 7.73L10.09 7.68L10.23 7.68L10.37 7.71L11.04 8L11.25 8.03L11.45 8.01L11.57 7.96L11.74 7.84L11.83 7.74L13.56 5.33L13.69 5.09L13.74 4.87L13.75 4.65L13.48 2.81L13.51 2.63L13.56 2.52L13.64 2.43L13.8 2.33L13.98 2.3L14.56 2.3L14.67 2.33L14.77 2.38L14.85 2.45L14.92 2.53L14.99 2.69L15 3.63L15.07 3.79L15.14 3.85L15.27 3.9L16.03 3.9L16.19 3.83L16.25 3.76L16.29 3.67L16.3 2.4L16.34 2.25L16.4 2.11L16.55 1.95L16.75 1.84L16.9 1.8L17.03 1.8L17.25 1.84L17.39 1.9L17.55 2.05L17.66 2.25L17.7 2.4L17.7 4.93L17.74 5.23L17.82 5.45L19.61 9.21L19.73 9.51L19.82 9.82L19.87 10.13L19.88 10.46L19.85 10.78L19.78 11.09L19.67 11.4L19.53 11.69L19.36 11.96L19.16 12.21L18.92 12.43L18.67 12.62L18.39 12.78L18.09 12.91L13.74 14.48L13.56 14.56L13.41 14.69L13.24 14.92L11.12 19.16L10.89 19.48L10.66 19.7L10.4 19.87L6.4 22.01L6.16 22.1L6.03 22.12L5.91 22.13L5.65 22.09L5.42 21.99L5.31 21.92L5.13 21.74L5.01 21.52L4.52 19.81L4.49 19.49L4.52 19.16L4.61 18.85L7.52 11.12L7.68 10.79L12.36 13.17L12.5 13.22L12.64 13.25L12.79 13.24L12.93 13.21L13.07 13.15L13.19 13.07L13.29 12.96L13.37 12.84L13.42 12.7L13.45 12.56L13.44 12.41L13.39 12.2L13.27 12.01L13.1 11.87L8.52 9.53Z" />
 </vector>
