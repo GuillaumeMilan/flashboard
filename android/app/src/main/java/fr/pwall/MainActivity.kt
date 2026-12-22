@@ -1,6 +1,5 @@
 package fr.pwall
 
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
@@ -32,7 +31,6 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
@@ -62,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var undoText: TextView
     private lateinit var welcome: View
     private lateinit var busyBar: BusyBar
+    private lateinit var messageBar: MessageBar
+    private var flash: String? = null   // message passager dans la ligne d'indication
+    private val endFlash = Runnable { flash = null; hintView.text = contextHint() }
     private lateinit var measures: View
     private val chips = LinkedHashMap<Role, View>()
     private var selectedRole: Role? = null
@@ -133,6 +134,12 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Palette.BG)
             addView(editorScreen(), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(welcome, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            messageBar = MessageBar(context)
+            // La couche prend les marges du système ; la barre garde les siennes.
+            addView(FrameLayout(context).apply {
+                fitsSystemWindows = true
+                addView(messageBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(dp(Dim.S4), dp(Dim.S4), dp(Dim.S4), dp(Dim.S4)) })
+            }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         styleChips()
         styleActions()
@@ -286,7 +293,7 @@ class MainActivity : ComponentActivity() {
     private fun setMerging(on: Boolean) {
         merging = on && uiSelected != null
         styleActions()
-        if (merging) hintView.text = MERGE_HINT else if (uiSelected != null) hintView.text = SELECTED_HINT
+        if (merging || uiSelected != null) setHint(contextHint())
     }
 
     private fun measuresPanel() = LinearLayout(this).apply {
@@ -363,13 +370,12 @@ class MainActivity : ComponentActivity() {
     /** Retour à l'accueil, après confirmation si un bloc est en cours. */
     private fun leave() {
         if (uiContours.isEmpty() && meta.isEmpty) return showWelcome()
-        AlertDialog.Builder(this)
-            .setTitle("Quitter ce bloc ?")
-            .setMessage("Les prises choisies seront perdues.")
-            .setPositiveButton("Quitter") { _, _ -> showWelcome() }
-            .setNegativeButton("Rester", null)
-            .setNeutralButton("Enregistrer") { _, _ -> saveBlocTo.launch(blocName()) }
-            .show()
+        confirm(
+            "Quitter ce bloc ?", "Les prises choisies seront perdues.",
+            DialogAction("Enregistrer", Palette.ACCENT_TEXT) { saveBlocTo.launch(blocName()) },
+            DialogAction("Quitter", Palette.DANGER) { showWelcome() },
+            DialogAction("Rester"),
+        )
     }
 
     private fun showWelcome() {
@@ -387,7 +393,7 @@ class MainActivity : ComponentActivity() {
         wall.setReading(false, animate = false)
         wall.clear()
         showBusy(false)
-        hintView.text = IDLE_HINT
+        setHint(IDLE_HINT)
         styleChips()
         styleActions()
         subtitle.text = NO_HOLD
@@ -406,10 +412,29 @@ class MainActivity : ComponentActivity() {
         status.text = lines.joinToString("\n")
     }
 
-    private fun hint(text: String) = runOnUiThread { hintView.text = text }
+    private fun hint(text: String) = runOnUiThread { setHint(text) }
 
-    /** Un échec, visible même sous l'accueil (le panneau de l'éditeur y est masqué). */
-    private fun notify(text: String) = runOnUiThread { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
+    private fun setHint(text: String) {
+        flash = null
+        hintView.removeCallbacks(endFlash)
+        hintView.text = text
+    }
+
+    /** Ce que la ligne d'indication dit quand rien de particulier ne se passe. */
+    private fun contextHint() = when {
+        merging -> MERGE_HINT
+        reading -> READING_HINT
+        uiSelected != null -> SELECTED_HINT
+        else -> IDLE_HINT
+    }
+
+    /** Un message à l'utilisateur : dans la ligne d'indication en édition, dans la barre sur l'accueil (le panneau y est masqué). */
+    private fun notify(text: String) = runOnUiThread {
+        if (welcome.visibility == View.VISIBLE) return@runOnUiThread messageBar.show(text)
+        setHint(text)
+        flash = text
+        hintView.postDelayed(endFlash, Motion.MESSAGE)
+    }
 
     private fun showBusy(on: Boolean) {
         wall.setBusy(on)
@@ -576,7 +601,8 @@ class MainActivity : ComponentActivity() {
         styleChips()
         styleActions()
         subtitle.text = NO_HOLD
-        hintView.text = IDLE_HINT
+        setHint(IDLE_HINT)
+        messageBar.hide()
         log("Photo ${bmp.width} × ${bmp.height} px")
         submit {
             windows.clear()
@@ -633,7 +659,7 @@ class MainActivity : ComponentActivity() {
         val detects = hit == null || hit === uiSelected
         if (detects) {
             wall.analysing(x, y)
-            hintView.text = "Analyse…"
+            setHint("Analyse…")
         }
         submit(quick = !detects) {
             try {
@@ -650,8 +676,8 @@ class MainActivity : ComponentActivity() {
     private fun detect(bmp: Bitmap, x: Float, y: Float, zoom: Boolean): Found? {
         // reloadModel passe toujours avant un toucher : sans modèle, son chargement a échoué ; un second essai.
         val model = sam ?: run { loadModel(modelQuantized, modelNnapi); sam } ?: run {
-            notify("Le modèle de détection n'a pas pu se charger")
             refresh()
+            notify("Le modèle de détection n'a pas pu se charger")
             return null
         }
         val t0 = SystemClock.elapsedRealtime()
@@ -676,8 +702,8 @@ class MainActivity : ComponentActivity() {
             try {
                 obtain()
             } catch (e: OutOfMemoryError) {
-                notify("Mémoire insuffisante pour analyser cette zone")
                 refresh()
+                notify("Mémoire insuffisante pour analyser cette zone")
                 return null
             }
         }
@@ -818,14 +844,14 @@ class MainActivity : ComponentActivity() {
             setMerging(false)
             uiSelected = null
             selectedRole = null
-            hintView.text = READING_HINT
+            setHint(READING_HINT)
             // Après les tâches en cours, qui pourraient encore sélectionner ou changer le message.
             submit(quick = true) {
                 selected = null
                 refresh()
             }
         } else {
-            hintView.text = IDLE_HINT
+            setHint(IDLE_HINT)
         }
         styleChips()
         styleActions()
@@ -888,18 +914,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmClear() {
-        AlertDialog.Builder(this)
-            .setTitle("Tout effacer ?")
-            .setMessage("Toutes les prises du bloc seront retirées.")
-            .setPositiveButton("Effacer") { _, _ ->
+        confirm(
+            "Tout effacer ?", "Toutes les prises du bloc seront retirées.",
+            DialogAction("Annuler"),
+            DialogAction("Effacer", Palette.DANGER) {
                 submit(quick = true) {
                     holds.clear()
                     selected = null
                     refresh()
                 }
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
+            },
+        )
     }
 
     private fun share(anchor: View) = actionMenu(anchor, listOf(
@@ -1079,7 +1104,7 @@ class MainActivity : ComponentActivity() {
             subtitle.text = summary
             styleChips()
             styleActions()
-            if (!merging) hintView.text = if (reading) READING_HINT else if (chosen != null) SELECTED_HINT else IDLE_HINT
+            if (!merging) hintView.text = flash ?: contextHint()
         }
     }
 
