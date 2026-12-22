@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var merging = false
     private var meta = BlocMeta()   // nom, cotation, règles du bloc en cours
     private var stickers: List<Sticker> = emptyList()   // où elles figurent sur la photo ; `meta` dit ce qu'elles montrent
+    private var stickerStyle = 0   // commun à tous les autocollants du bloc
     private val stickerPainter by lazy { StickerPainter(this) }
     private val sheets by lazy { StickerSheets(this, stickerHost) }
     private lateinit var stickerPill: View
@@ -125,7 +126,8 @@ class MainActivity : ComponentActivity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         wall = WallView(this).apply {
             onTap = ::touch
-            onStickerTap = ::tapSticker
+            onStickerTap = { cycleStickerStyle() }
+            onStickerLongPress = ::editSticker
             onStickerChange = { s -> setStickers(stickers.filter { it.kind != s.kind } + s) }   // le dernier touché passe devant
             onStickerTrash = ::trashSticker
         }
@@ -386,6 +388,7 @@ class MainActivity : ComponentActivity() {
         uiSelected = null
         selectedRole = null
         meta = BlocMeta()
+        stickerStyle = 0
         sheets.dismiss()
         setStickers(emptyList())
         merging = false
@@ -425,6 +428,7 @@ class MainActivity : ComponentActivity() {
         merging -> MERGE_HINT
         reading -> READING_HINT
         uiSelected != null -> SELECTED_HINT
+        stickers.isNotEmpty() -> STICKER_HINT
         else -> IDLE_HINT
     }
 
@@ -594,6 +598,7 @@ class MainActivity : ComponentActivity() {
         uiSelected = null
         selectedRole = null
         meta = BlocMeta()
+        stickerStyle = 0
         sheets.dismiss()
         setStickers(emptyList())
         reading = false
@@ -851,7 +856,7 @@ class MainActivity : ComponentActivity() {
                 refresh()
             }
         } else {
-            setHint(IDLE_HINT)
+            setHint(contextHint())
         }
         styleChips()
         styleActions()
@@ -940,9 +945,9 @@ class MainActivity : ComponentActivity() {
     private fun blocName() = "bloc-${LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE)}.fb"
 
     /** Sur le fil de travail : le bloc au format .fb, la photo propre et les contours. */
-    private fun writeBloc(bmp: Bitmap, meta: BlocMeta, stickers: List<Sticker>, out: OutputStream) {
+    private fun writeBloc(bmp: Bitmap, meta: BlocMeta, stickers: List<Sticker>, style: Int, out: OutputStream) {
         val jpeg = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
-        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) }, meta, stickers)
+        BlocFile.write(out, jpeg, bmp.width, bmp.height, holds.map { BlocFile.Entry(it.role, it.contour.points) }, meta, stickers, style)
     }
 
     /** Le .fb partagé : un autre téléphone peut rouvrir et modifier le bloc. */
@@ -950,9 +955,10 @@ class MainActivity : ComponentActivity() {
         val bmp = photo ?: return hint("Ajoutez une photo avant de partager")
         val saved = meta
         val placed = stickers
+        val style = stickerStyle
         submit {
             val file = File(File(cacheDir, "photos").apply { mkdirs() }, "bloc.fb")
-            file.outputStream().use { writeBloc(bmp, saved, placed, it) }
+            file.outputStream().use { writeBloc(bmp, saved, placed, style, it) }
             send(file, BLOC_MIME)
         }
     }
@@ -962,9 +968,10 @@ class MainActivity : ComponentActivity() {
         val bmp = photo ?: return hint("Ajoutez une photo avant d'enregistrer")
         val saved = meta
         val placed = stickers
+        val style = stickerStyle
         submit {
             try {
-                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, saved, placed, it) }
+                (contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { writeBloc(bmp, saved, placed, style, it) }
                 notify("Bloc enregistré")
             } catch (e: Exception) {
                 notify("Enregistrement impossible")
@@ -1040,6 +1047,7 @@ class MainActivity : ComponentActivity() {
                 if (isDestroyed) return@runOnUiThread
                 setPhoto(bmp)
                 meta = content.meta
+                stickerStyle = content.stickerStyle
                 setStickers(content.stickers)
                 submit {
                     for (e in content.holds) {
@@ -1188,27 +1196,32 @@ class MainActivity : ComponentActivity() {
         override fun setMeta(meta: BlocMeta) {
             val old = this@MainActivity.meta
             this@MainActivity.meta = meta
-            setStickers(anchorLeft(stickers, old, meta))
+            setStickers(anchorEdge(stickers, old, meta))
         }
         override fun place(kind: StickerKind) {
             val bmp = photo ?: return
             if (isPlaced(kind)) return
-            setStickers(stickers + StickerPainter.defaultPlace(stickerPainter, kind, meta, stickers, bmp.width, bmp.height))
+            val others = if (kind is StickerKind.OfRule) StickerPainter.liftNote(stickerPainter, meta, stickers, bmp.width, bmp.height) else stickers
+            setStickers(others + StickerPainter.defaultPlace(stickerPainter, kind, meta, others, bmp.width, bmp.height))
         }
         override fun unplace(kind: StickerKind) {
             if (isPlaced(kind)) setStickers(stickers.filter { it.kind != kind })
         }
     }
 
-    /** Un autocollant dont le texte change garde son bord gauche en place : il s'allonge vers la droite, pas des deux côtés. */
-    private fun anchorLeft(list: List<Sticker>, old: BlocMeta, new: BlocMeta): List<Sticker> {
+    /**
+     * Un autocollant dont le texte change garde un bord en place : le gauche, ou le droit pour le texte libre posé à
+     * droite, qui sinon sortirait de la photo.
+     */
+    private fun anchorEdge(list: List<Sticker>, old: BlocMeta, new: BlocMeta): List<Sticker> {
         val bmp = photo ?: return list
         val u = StickerPainter.stickerUnit(bmp.width, bmp.height)
         return list.map { s ->
-            val after = stickerContent(s.kind, new)?.let { stickerPainter.size(it, s.compact).w } ?: return@map s
-            val before = stickerContent(s.kind, old)?.let { stickerPainter.size(it, s.compact).w } ?: StickerPainter.EMPTY_WIDTH
+            val after = stickerContent(s.kind, new)?.let { stickerPainter.size(it).w } ?: return@map s
+            val before = stickerContent(s.kind, old)?.let { stickerPainter.size(it).w } ?: StickerPainter.EMPTY_WIDTH
             if (after == before) return@map s
-            val d = (after - before) / 2 * s.scale * u
+            val side = if (s.kind == StickerKind.Note && s.x > 0.5f) -1 else 1
+            val d = side * (after - before) / 2 * s.scale * u
             val r = Math.toRadians(s.rotation.toDouble())
             s.copy(
                 x = (s.x + (d * kotlin.math.cos(r) / bmp.width).toFloat()).coerceIn(0f, 1f),
@@ -1219,15 +1232,23 @@ class MainActivity : ComponentActivity() {
 
     private fun setStickers(list: List<Sticker>) {
         stickers = list
-        wall.showStickers(list, meta)
+        wall.showStickers(list, meta, stickerStyle)
+        // Le premier autocollant posé (ou le dernier retiré) change ce que l'indication enseigne.
+        if (hintView.text.toString().let { it == IDLE_HINT || it == STICKER_HINT }) hintView.text = contextHint()
     }
 
-    /** Un toucher sur le nom, la cotation ou le texte libre ouvre sa feuille ; sur une règle, il rappelle son nom. */
-    private fun tapSticker(s: Sticker): Unit = when (s.kind) {
+    /** Un toucher sur n'importe quel autocollant : tous passent au style suivant. */
+    private fun cycleStickerStyle() {
+        stickerStyle = (stickerStyle + 1) % Sticker.STYLE_COUNT
+        wall.showStickers(stickers, meta, stickerStyle)
+    }
+
+    /** Appui long : le nom, la cotation ou le texte libre ouvrent leur feuille ; une règle rappelle son nom. */
+    private fun editSticker(s: Sticker): Unit = when (s.kind) {
         StickerKind.Name -> sheets.name()
         StickerKind.Grade -> sheets.grade()
         StickerKind.Note -> sheets.note()
-        is StickerKind.OfRule -> notify(s.kind.rule.label)   // l'icône seule sur la photo : un toucher rappelle son nom
+        is StickerKind.OfRule -> notify(s.kind.rule.label)   // l'icône seule sur la photo ne dit pas son nom
     }
 
     /**
@@ -1262,6 +1283,7 @@ class MainActivity : ComponentActivity() {
         const val MAX_CONTOUR_SIDE = 600f
         const val NO_HOLD = "Aucune prise"
         const val IDLE_HINT = "Touchez une prise pour l'ajouter au bloc"
+        const val STICKER_HINT = "Touchez un autocollant pour changer le style · appui long pour le modifier"
         const val SELECTED_HINT = "Sélectionnée. Retouchez-la pour chercher une prise dessus"
         const val READING_HINT = "Lecture · touchez un rôle pour reprendre l'édition"
         const val MERGE_HINT = "Touchez la partie à réunir avec cette prise"

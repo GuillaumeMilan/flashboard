@@ -86,6 +86,7 @@ data class Sticker(
         const val MIN_SCALE = 0.6f
         const val MAX_SCALE = 2.4f
         const val MAX_COUNT = 16
+        const val STYLE_COUNT = 3   // styles d'autocollant, les mêmes pour tout le bloc
 
         /** Ramène une rotation dans ]-180, 180]. */
         fun turn(degrees: Float): Float {

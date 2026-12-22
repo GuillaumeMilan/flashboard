@@ -2,7 +2,6 @@ package fr.pwall
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -10,8 +9,8 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.os.Build
 import androidx.core.content.ContextCompat
 import kotlin.math.abs
 import kotlin.math.cos
@@ -79,45 +78,66 @@ class RuleIcon(ctx: Context, rule: Rule?) : Drawable() {
  * Dessine un autocollant. Toutes les mesures de ce fichier sont en « dp d'autocollant » : à l'écran comme à l'export,
  * 1 dp vaut `unit` pixels de photo, c'est-à-dire `min(largeur, hauteur) / 380` ; l'autocollant a donc la même taille
  * relative à la photo partout (le 380 est la largeur du téléphone de la maquette).
+ *
+ * `style`, commun à tous les autocollants du bloc : 0, le nom sur le dégradé et les autres sur blanc ; 1, tous sur blanc,
+ * le nom en texte dégradé ; 2, tous sur encre translucide.
  */
 class StickerPainter(private val ctx: Context) {
     private val text = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        shader = LinearGradient(0f, 0f, 1f, 0f, Palette.GRAD, Palette.STOPS, Shader.TileMode.CLAMP)
-    }
+    private val gradient = unitGradient(Palette.GRAD)
+    private val deep = unitGradient(StickerSpec.NAME_DEEP)
+    private val bright = unitGradient(StickerSpec.NAME_BRIGHT)
     private val shaderMatrix = Matrix()
     private val box = RectF()
     private val icons = HashMap<Rule?, RuleIcon>()
-    private val bold = Type.BOLD
-    private val medium = Type.MEDIUM
 
     class Size(val w: Float, val h: Float)
 
-    private fun measure(s: String, sp: Float, face: Typeface): Float {
-        text.typeface = face
-        text.textSize = sp
-        return text.measureText(s)
+    private fun unitGradient(colors: IntArray) = LinearGradient(0f, 0f, 1f, 0f, colors, Palette.STOPS, Shader.TileMode.CLAMP)
+
+    /** Étale le dégradé sur la largeur `w`, centrée. */
+    private fun spread(shader: LinearGradient, w: Float) = shader.apply {
+        shaderMatrix.setScale(w, 1f)
+        shaderMatrix.postTranslate(-w / 2, 0f)
+        setLocalMatrix(shaderMatrix)
     }
 
-    private fun plain(c: StickerContent) = c.kind == StickerKind.Grade && c.swatch == null
+    private fun face(c: StickerContent) {
+        val (sp, typeface) = when (c.kind) {
+            StickerKind.Name -> Type.TITLE to Type.BOLD
+            StickerKind.Grade -> Type.BODY to Type.BOLD
+            else -> Type.LABEL to Type.MEDIUM
+        }
+        text.textSize = sp
+        text.typeface = typeface
+        text.letterSpacing = if (c.kind == StickerKind.Name) -0.01f else 0f
+    }
+
+    private fun measure(c: StickerContent): Float {
+        face(c)
+        return text.measureText(c.text)
+    }
 
     /** Taille à l'échelle 1, en dp d'autocollant. */
-    fun size(c: StickerContent, compact: Boolean): Size = when {
-        c.kind == StickerKind.Name -> Size(measure(c.text, 18f, bold) + 36f, 44f)
-        plain(c) -> Size(max(60f, measure(c.text, 20f, bold) + 36f), 44f)
-        c.kind == StickerKind.Grade -> Size(measure(c.text, 17f, bold) + 60f, 44f)
-        compact && c.kind is StickerKind.OfRule -> Size(36f, 36f)
-        else -> Size(measure(c.text, 14f, medium) + 52f, 36f)
+    fun size(c: StickerContent): Size = when (c.kind) {
+        StickerKind.Name -> Size(measure(c) + 2 * StickerSpec.PAD_NAME, StickerSpec.H)
+        StickerKind.Grade -> Size(
+            if (c.swatch != null) measure(c) + 2 * StickerSpec.PAD + StickerSpec.SWATCH + StickerSpec.GAP
+            else max(StickerSpec.MIN_GRADE_W, measure(c) + 2 * StickerSpec.PAD),
+            StickerSpec.H,
+        )
+        StickerKind.Note -> Size(measure(c) + 2 * StickerSpec.PAD, StickerSpec.H_NOTE)
+        is StickerKind.OfRule -> Size(StickerSpec.H, StickerSpec.H)
     }
 
     /**
      * Dessine l'autocollant de centre (`cx`, `cy`) en pixels photo, sur un canevas déjà en coordonnées photo.
-     * `view` : pixels écran par pixel photo (1 à l'export), pour garder les icônes nettes ; `lift` : 1,06 quand on le tient ;
+     * `view` : pixels écran par pixel photo (1 à l'export), pour garder les icônes nettes ; `lift` : plus de 1 quand on le tient ;
      * `alpha` : sa transparence.
      */
-    fun draw(c: Canvas, content: StickerContent, s: Sticker, cx: Float, cy: Float, unit: Float, view: Float, lift: Float = 1f, alpha: Float = 1f) {
-        val size = size(content, s.compact)
+    fun draw(c: Canvas, content: StickerContent, s: Sticker, cx: Float, cy: Float, unit: Float, view: Float, style: Int, lift: Float = 1f, alpha: Float = 1f) {
+        val size = size(content)
         val k = unit * s.scale * lift
         val w = size.w
         val h = size.h
@@ -125,90 +145,75 @@ class StickerPainter(private val ctx: Context) {
         c.translate(cx, cy)
         c.rotate(s.rotation)
         c.scale(k, k)
-        if (alpha < 1f) c.saveLayerAlpha(-w / 2 - 14f, -h / 2 - 14f, w / 2 + 14f, h / 2 + 22f, (alpha * 255).roundToInt())
-        shadow(c, w, h, lift > 1f)
-        val inverted = content.kind == StickerKind.Name
+        if (alpha < 1f) c.saveLayerAlpha(-w / 2 - BLEED, -h / 2 - BLEED, w / 2 + BLEED, h / 2 + BLEED, (alpha * 255).roundToInt())
         box.set(-w / 2, -h / 2, w / 2, h / 2)
-        val r = h / 2
-        // Filet sombre d'un dp autour du liseré, pour se détacher d'une photo claire comme d'une photo sombre.
-        fill.color = HAIRLINE
-        c.drawRoundRect(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f, r + 1f, r + 1f, fill)
-        shaderMatrix.setScale(w, 1f)
-        shaderMatrix.postTranslate(-w / 2, 0f)
-        gradient.shader.setLocalMatrix(shaderMatrix)
-        // Le nom est inversé : corps en dégradé, liseré blanc.
-        fill.color = Color.WHITE
-        c.drawRoundRect(box, r, r, if (inverted) fill else gradient)
-        box.inset(2f, 2f)
-        c.drawRoundRect(box, r - 2f, r - 2f, if (inverted) gradient else fill)
-        box.inset(-2f, -2f)
-        content(c, content, s.compact, w, h, view * k)
-        c.restoreToCount(saved)   // le calque de transparence ouvert plus haut compte pour une sauvegarde de plus
+        surface(c, content, style, if (content.kind is StickerKind.OfRule) h / 2 else StickerSpec.RADIUS, lift > 1f)
+        content(c, content, style, w, view * k)
+        c.restoreToCount(saved)   // le calque de transparence compte pour une sauvegarde de plus
     }
 
-    /** Ombre portée : un trait serré et une lueur large, décalée vers le bas, faites de couches translucides. */
-    private fun shadow(c: Canvas, w: Float, h: Float, lifted: Boolean) {
-        val dy = if (lifted) 9f else 4f
-        val layers = 6
-        fill.color = (0x0B shl 24)
-        for (i in layers downTo 1) {
-            val e = (if (lifted) 12f else 8f) * i / layers
-            c.drawRoundRect(-w / 2 - e, -h / 2 - e + dy, w / 2 + e, h / 2 + e + dy, h / 2 + e, h / 2 + e, fill)
+    /** Le fond et son unique bord : une ombre, plus haute quand on tient l'autocollant ; le fond sombre se passe d'ombre. */
+    private fun surface(c: Canvas, content: StickerContent, style: Int, r: Float, lifted: Boolean) {
+        if (style == SMOKED) {
+            fill.color = SMOKE
+            c.drawRoundRect(box, r, r, fill)
+            return
         }
-        fill.color = 0x4D000000
-        c.drawRoundRect(-w / 2 - 1f, -h / 2, w / 2 + 1f, h / 2 + 2f, h / 2 + 1f, h / 2 + 1f, fill)
-    }
-
-    private fun content(c: Canvas, content: StickerContent, compact: Boolean, w: Float, h: Float, pixels: Float) {
-        text.color = Palette.TEXT
-        when {
-            content.kind == StickerKind.Name -> {
-                text.color = Palette.ON_GRAD
-                centred(c, content.text, 18f, bold, 0f)
-            }
-            plain(content) -> centred(c, content.text, 20f, bold, 0f)
-            content.kind == StickerKind.Grade -> {
-                val x = -w / 2 + 10f
-                fill.color = content.swatch!!
-                c.drawCircle(x + 12f, 0f, 12f, fill)
-                fill.style = Paint.Style.STROKE
-                fill.strokeWidth = 1.5f
-                fill.color = Palette.SWATCH_EDGE
-                c.drawCircle(x + 12f, 0f, 11.25f, fill)
-                fill.style = Paint.Style.FILL
-                text.color = Palette.TEXT
-                leftAligned(c, content.text, 17f, bold, x + 32f)
-            }
-            else -> {
-                val icon = icons.getOrPut(content.rule) { RuleIcon(ctx, content.rule) }
-                icon.ink = Palette.TEXT
-                icon.detail = pixels
-                val ix = if (compact) -10f else -w / 2 + 10f
-                icon.setBounds(0, 0, 20, 20)
-                c.save()
-                c.translate(ix, -10f)
-                icon.draw(c)
-                c.restore()
-                if (!compact) leftAligned(c, content.text, 14f, medium, ix + 26f)
-            }
+        val graded = style == 0 && content.kind == StickerKind.Name
+        val dy = if (lifted) 8f else 1f
+        val color = if (lifted) SHADOW_HELD else SHADOW
+        // Avant Android 9, le canevas matériel ne dessine pas l'ombre d'une forme : un seul aplat décalé en tient lieu.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && c.isHardwareAccelerated) {
+            fill.color = color
+            c.drawRoundRect(box.left, box.top + dy, box.right, box.bottom + dy, r, r, fill)
+        } else {
+            fill.setShadowLayer(if (lifted) 12f else 3f, 0f, dy, color)
+        }
+        fill.color = if (graded) Palette.G2 else Palette.SURFACE
+        c.drawRoundRect(box, r, r, fill)
+        fill.clearShadowLayer()
+        if (graded) {
+            fill.shader = spread(gradient, box.width())
+            c.drawRoundRect(box, r, r, fill)
+            fill.shader = null
         }
     }
 
-    private fun centred(c: Canvas, s: String, sp: Float, face: Typeface, x: Float) {
-        text.typeface = face
-        text.textSize = sp
+    private fun content(c: Canvas, content: StickerContent, style: Int, w: Float, pixels: Float) {
+        val ink = if (style == SMOKED) Palette.SURFACE else Palette.TEXT
+        if (content.kind is StickerKind.OfRule) {
+            val icon = icons.getOrPut(content.rule) { RuleIcon(ctx, content.rule) }
+            icon.ink = ink
+            icon.detail = pixels
+            val half = (StickerSpec.ICON / 2).toInt()
+            icon.setBounds(-half, -half, half, half)
+            icon.draw(c)
+            return
+        }
+        face(content)
+        text.color = ink
+        var x = 0f
+        val swatch = content.swatch
+        if (swatch != null) {
+            val r = StickerSpec.SWATCH / 2
+            val centre = -w / 2 + StickerSpec.PAD + r
+            fill.color = swatch
+            c.drawCircle(centre, 0f, r, fill)
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 1f
+            fill.color = if (style == SMOKED) Palette.SWATCH_EDGE_DARK else Palette.SWATCH_EDGE
+            c.drawCircle(centre, 0f, r - 0.5f, fill)
+            fill.style = Paint.Style.FILL
+            x = (StickerSpec.SWATCH + StickerSpec.GAP) / 2
+        }
+        if (content.kind == StickerKind.Name && style != 0) {
+            text.color = Palette.TEXT   // opaque : la couleur vient du dégradé
+            text.shader = spread(if (style == SMOKED) bright else deep, text.measureText(content.text))
+        }
         text.textAlign = Paint.Align.CENTER
-        c.drawText(s, x, baseline(), text)
+        c.drawText(content.text, x, -(text.fontMetrics.ascent + text.fontMetrics.descent) / 2f, text)
+        text.shader = null
     }
-
-    private fun leftAligned(c: Canvas, s: String, sp: Float, face: Typeface, x: Float) {
-        text.typeface = face
-        text.textSize = sp
-        text.textAlign = Paint.Align.LEFT
-        c.drawText(s, x, baseline(), text)
-    }
-
-    private fun baseline() = -(text.fontMetrics.ascent + text.fontMetrics.descent) / 2f
 
     /**
      * Le point (`px`, `py`), en pixels photo, touche-t-il l'autocollant ? La zone touchable fait au moins 44 dp à l'écran
@@ -218,49 +223,72 @@ class StickerPainter(private val ctx: Context) {
     fun hit(content: StickerContent, s: Sticker, photoW: Int, photoH: Int, view: Float, density: Float, viewArea: Float, px: Float, py: Float): Boolean {
         val unit = stickerUnit(photoW, photoH)
         val k = unit * s.scale
-        val size = size(content, s.compact)
+        val size = size(content)
         if (size.w * size.h * (k * view) * (k * view) > HUGE * viewArea) return false
         val a = Math.toRadians(-s.rotation.toDouble())
         val dx = px - s.x * photoW
         val dy = py - s.y * photoH
         val lx = (dx * cos(a) - dy * sin(a)).toFloat() / k
         val ly = (dx * sin(a) + dy * cos(a)).toFloat() / k
-        val touch = 22f * density / (k * view)
+        val touch = Dim.CONTROL / 2f * density / (k * view)
         return abs(lx) <= max(size.w / 2, touch) && abs(ly) <= max(size.h / 2, touch)
     }
 
     companion object {
-        private const val HAIRLINE = 0xB30B0C10.toInt()
+        private const val SMOKED = 2   // style sur encre translucide
+        private val SMOKE = ((StickerSpec.SMOKE * 255).roundToInt() shl 24) or (Palette.TEXT and 0xFFFFFF)
+        private const val SHADOW = 0x4D000000
+        private const val SHADOW_HELD = 0x2914171A
+        private const val BLEED = 32f   // ce que l'ombre dépasse de l'autocollant, pour le calque de transparence
         private const val HUGE = 0.4f
         private const val UNIT_DIV = 380f
+        private const val STEP = StickerSpec.H + StickerSpec.GAP
 
         /** Pixels de photo par dp d'autocollant. */
         fun stickerUnit(photoW: Int, photoH: Int) = min(photoW, photoH) / UNIT_DIV
 
-        /**
-         * Où poser un autocollant neuf : le nom en haut à gauche, la cotation dessous, les règles et le texte libre empilés
-         * depuis le bas à droite, sur le premier emplacement qu'aucun autocollant n'occupe.
-         */
         const val EMPTY_WIDTH = 100f   // largeur supposée d'un autocollant posé avant d'avoir son texte
 
+        /**
+         * Où poser un autocollant neuf : le nom en haut à gauche, la cotation dessous ; les règles en rangée depuis le
+         * bas à droite, le texte libre au-dessus d'elles ; chaque fois sur le premier emplacement libre.
+         */
         fun defaultPlace(painter: StickerPainter, kind: StickerKind, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): Sticker {
             val u = stickerUnit(photoW, photoH)
-            val mine = stickerContent(kind, meta)?.let { painter.size(it, kind is StickerKind.OfRule) } ?: Size(EMPTY_WIDTH, 36f)
-            val icon = kind is StickerKind.OfRule   // une règle se pose en icône seule
-            fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f), compact = icon)
+            val rule = kind is StickerKind.OfRule   // une règle se pose en icône seule
+            val mine = stickerContent(kind, meta)?.let { painter.size(it) }
+                ?: Size(EMPTY_WIDTH, if (kind == StickerKind.Note) StickerSpec.H_NOTE else StickerSpec.H)
+            fun at(xDp: Float, yDp: Float) = Sticker(kind, (xDp * u / photoW).coerceIn(0f, 1f), (yDp * u / photoH).coerceIn(0f, 1f), compact = rule)
             val pw = photoW / u
             val ph = photoH / u
+            val m = StickerSpec.MARGIN
             return when (kind) {
-                StickerKind.Name -> at(12f + mine.w / 2, 12f + mine.h / 2)
-                StickerKind.Grade -> at(12f + mine.w / 2, (if (placed.any { it.kind == StickerKind.Name }) 64f else 12f) + mine.h / 2)
+                StickerKind.Name -> at(m + mine.w / 2, m + mine.h / 2)
+                StickerKind.Grade -> at(m + mine.w / 2, m + (if (placed.any { it.kind == StickerKind.Name }) STEP else 0f) + mine.h / 2)
                 else -> {
-                    val others = placed.mapNotNull { o -> stickerContent(o.kind, meta)?.let { o to painter.size(it, o.compact) } }
-                    fun candidate(slot: Int) = at(pw - 8f - mine.w / 2, ph - 8f - slot * 42f - mine.h / 2)
+                    val others = placed.mapNotNull { o -> stickerContent(o.kind, meta)?.let { o to painter.size(it) } }
+                    val columns = if (rule) max(1, ((pw - 2 * m + StickerSpec.GAP) / STEP).toInt()) else 1
+                    fun candidate(slot: Int) = at(pw - m - mine.w / 2 - slot % columns * STEP, ph - m - slot / columns * STEP - mine.h / 2)
                     fun free(cand: Sticker) = others.none { (o, sz) ->
                         abs(o.x - cand.x) * photoW / u < (sz.w * o.scale + mine.w) / 2 && abs(o.y - cand.y) * photoH / u < (sz.h * o.scale + mine.h) / 2
                     }
-                    candidate((0 until Sticker.MAX_COUNT).firstOrNull { free(candidate(it)) } ?: 0)
+                    candidate((0 until Sticker.MAX_COUNT * columns).firstOrNull { free(candidate(it)) } ?: 0)
                 }
+            }
+        }
+
+        /** Avant la première règle : le texte libre resté à sa place en bas à droite monte pour laisser la rangée. */
+        fun liftNote(painter: StickerPainter, meta: BlocMeta, placed: List<Sticker>, photoW: Int, photoH: Int): List<Sticker> {
+            if (placed.any { it.kind is StickerKind.OfRule }) return placed
+            val u = stickerUnit(photoW, photoH)
+            return placed.map { s ->
+                val content = if (s.kind == StickerKind.Note) stickerContent(s.kind, meta) else null
+                if (content == null || s.scale != 1f || s.rotation != 0f) return@map s
+                val size = painter.size(content)
+                val right = photoW / u - s.x * photoW / u - size.w / 2
+                val bottom = photoH / u - s.y * photoH / u - size.h / 2
+                if (abs(right - StickerSpec.MARGIN) > 1f || abs(bottom - StickerSpec.MARGIN) > 1f) s
+                else s.copy(y = s.y - STEP * u / photoH)
             }
         }
     }

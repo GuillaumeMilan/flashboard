@@ -241,6 +241,25 @@ class BlocFileTest {
     }
 
     @Test
+    fun stickerStyleRoundTrip() {
+        for (style in 0 until Sticker.STYLE_COUNT) {
+            val out = ByteArrayOutputStream()
+            BlocFile.write(out, photo, 640, 480, emptyList(), stickerStyle = style)
+            assertEquals(style, read(out.toByteArray()).stickerStyle)
+        }
+    }
+
+    @Test
+    fun stickerStyleIsOptionalAndTolerant() {
+        val base = """{"format":1,"width":100,"height":100,"holds":[]"""
+        assertEquals(0, read(withJson("$base}")).stickerStyle)
+        for (bad in listOf("3", "-1", "1.5", "1e99", "\"1\"", "null", "true", "[1]")) {
+            assertEquals(bad, 0, read(withJson("""$base,"stickerStyle":$bad}""")).stickerStyle)
+        }
+        assertEquals(2, read(withJson("""$base,"stickerStyle":2}""")).stickerStyle)
+    }
+
+    @Test
     fun boobyTrappedArchiveIsRejected() {
         val json = """{"format":1,"width":100,"height":100,"holds":[]}""".toByteArray()
         val photo = "photo.jpg" to byteArrayOf(1, 2, 3)

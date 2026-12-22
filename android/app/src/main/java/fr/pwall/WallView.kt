@@ -39,6 +39,8 @@ class WallView(ctx: Context) : View(ctx) {
     var onTap: ((Float, Float) -> Unit)? = null
     /** Un autocollant touché sans le bouger. */
     var onStickerTap: ((Sticker) -> Unit)? = null
+    /** Un appui long sur un autocollant, sans le bouger. */
+    var onStickerLongPress: ((Sticker) -> Unit)? = null
     /** Un autocollant lâché ailleurs que sur la corbeille : sa nouvelle position, taille et rotation. */
     var onStickerChange: ((Sticker) -> Unit)? = null
     /** Un autocollant lâché sur la corbeille : tel qu'il était avant d'être pris. */
@@ -101,7 +103,18 @@ class WallView(ctx: Context) : View(ctx) {
     private val painter = StickerPainter(ctx)
     private var stickers: List<Sticker> = emptyList()
     private var stickerMeta = BlocMeta()
+    private var stickerStyle = 0
     private var drag: Drag? = null
+    private var pressed = false   // l'appui long a pris le geste : la suite est ignorée
+    private val longPress = Runnable {
+        val d = drag ?: return@Runnable
+        if (d.active) return@Runnable
+        drag = null
+        pressed = true
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+        onStickerLongPress?.invoke(d.start)
+    }
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
     private val trashFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trashBand = Paint()
@@ -151,10 +164,11 @@ class WallView(ctx: Context) : View(ctx) {
         val active get() = moved || pinched
     }
 
-    /** Les autocollants à montrer, avec ce qu'ils disent (`meta`). */
-    fun showStickers(list: List<Sticker>, meta: BlocMeta) {
+    /** Les autocollants à montrer, avec ce qu'ils disent (`meta`) et le style du bloc. */
+    fun showStickers(list: List<Sticker>, meta: BlocMeta, style: Int) {
         stickers = list
         stickerMeta = meta
+        stickerStyle = style
         if (drag != null && list.none { it.kind == drag?.start?.kind }) drag = null
         invalidate()
     }
@@ -288,6 +302,8 @@ class WallView(ctx: Context) : View(ctx) {
     private fun stickerTouch(e: MotionEvent): Boolean {
         val p = photo
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            removeCallbacks(longPress)
+            pressed = false
             drag = null
             if (p == null || cloth.unfolding || !matrix.invert(inverse)) return false   // en lecture aussi : un autocollant se touche toujours
             point[0] = e.x
@@ -300,28 +316,40 @@ class WallView(ctx: Context) : View(ctx) {
                 if (!painter.hit(content, s, p.width, p.height, view, density, area, point[0], point[1])) continue
                 drag = Drag(s, content).also { rebase(it, e, -1, p) }
                 parent?.requestDisallowInterceptTouchEvent(true)
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                 return true
             }
             return false
         }
+        if (pressed) return true
         val d = drag ?: return false
         if (p == null) return true
         when (e.actionMasked) {
-            MotionEvent.ACTION_POINTER_DOWN -> rebase(d, e, -1, p)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(longPress)
+                rebase(d, e, -1, p)
+            }
             MotionEvent.ACTION_POINTER_UP -> rebase(d, e, e.actionIndex, p)
             MotionEvent.ACTION_MOVE -> dragTo(d, e, p)
             MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
                 drag = null
                 val s = d.current
                 when {
-                    !d.active -> onStickerTap?.invoke(d.start)
+                    !d.active -> {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        onStickerTap?.invoke(d.start)
+                    }
                     d.hot -> onStickerTrash?.invoke(d.start)
                     else -> onStickerChange?.invoke(s.copy(
                         x = s.x.coerceIn(0f, 1f), y = s.y.coerceIn(0f, 1f), rotation = if (abs(s.rotation) < SNAP_DEGREES) 0f else s.rotation,
                     ))
                 }
             }
-            MotionEvent.ACTION_CANCEL -> drag = null
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPress)
+                drag = null
+            }
         }
         invalidate()
         return true
@@ -358,6 +386,7 @@ class WallView(ctx: Context) : View(ctx) {
         if (!d.active) {
             if (hypot(cx - d.baseCx, cy - d.baseCy) < slop) return
             d.moved = true
+            removeCallbacks(longPress)
         }
         val view = viewScale()
         var scale = d.baseScale
@@ -423,6 +452,7 @@ class WallView(ctx: Context) : View(ctx) {
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
+        removeCallbacks(longPress)
         running = false
         super.onDetachedFromWindow()
     }
@@ -474,13 +504,13 @@ class WallView(ctx: Context) : View(ctx) {
         for (s in stickers) {
             if (s.kind == held?.start?.kind) continue
             val content = stickerContent(s.kind, stickerMeta) ?: continue
-            painter.draw(c, content, s, s.x * p.width, s.y * p.height, unit, view)
+            painter.draw(c, content, s, s.x * p.width, s.y * p.height, unit, view, stickerStyle)
         }
         // Celui qu'on tient passe devant, un peu soulevé ; sur la corbeille il rétrécit et s'efface.
         if (held != null) {
             val s = held.current
             val lift = if (!held.active) 1f else if (held.hot) LIFT * 0.6f else LIFT
-            painter.draw(c, held.content, s, s.x * p.width, s.y * p.height, unit, view, lift, if (held.hot) 0.55f else 1f)
+            painter.draw(c, held.content, s, s.x * p.width, s.y * p.height, unit, view, stickerStyle, lift, if (held.hot) 0.55f else 1f)
         }
         c.restore()
     }

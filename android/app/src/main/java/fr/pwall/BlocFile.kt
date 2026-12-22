@@ -26,13 +26,13 @@ object BlocFile {
     private const val MAX_POINTS = 100_000
 
     class Entry(val role: Role, val points: FloatArray)
-    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>, val meta: BlocMeta = BlocMeta(), val stickers: List<Sticker> = emptyList())
+    class Content(val photo: ByteArray, val width: Int, val height: Int, val holds: List<Entry>, val meta: BlocMeta = BlocMeta(), val stickers: List<Sticker> = emptyList(), val stickerStyle: Int = 0)
 
     /** Fichier illisible : le message est montré tel quel à l'utilisateur. */
     class Invalid(message: String) : Exception(message)
 
-    /** Nom, cotation, règles, note et autocollants ne s'écrivent que s'ils sont renseignés : un lecteur plus ancien les ignore. */
-    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>, meta: BlocMeta = BlocMeta(), stickers: List<Sticker> = emptyList()) {
+    /** Nom, cotation, règles, note, autocollants et leur style ne s'écrivent que s'ils sont renseignés : un lecteur plus ancien les ignore. */
+    fun write(out: OutputStream, photo: ByteArray, width: Int, height: Int, holds: List<Entry>, meta: BlocMeta = BlocMeta(), stickers: List<Sticker> = emptyList(), stickerStyle: Int = 0) {
         val json = StringBuilder("{\"format\":$FORMAT,\"width\":$width,\"height\":$height,\"holds\":[")
         for ((i, h) in holds.withIndex()) {
             if (i > 0) json.append(',')
@@ -49,6 +49,7 @@ object BlocFile {
         if (meta.rules.isNotEmpty()) json.append(",\"rules\":[").append(meta.rules.joinToString(",") { "\"${it.name}\"" }).append("]")
         if (meta.note.isNotEmpty()) json.append(",\"note\":").append(quote(meta.note))
         if (stickers.isNotEmpty()) json.append(",\"stickers\":[").append(stickers.take(Sticker.MAX_COUNT).joinToString(",") { sticker(it) }).append("]")
+        if (stickerStyle != 0) json.append(",\"stickerStyle\":").append(stickerStyle)
         json.append("}")
         val zip = ZipOutputStream(out)
         zip.putNextEntry(ZipEntry("photo.jpg"))
@@ -108,7 +109,7 @@ object BlocFile {
             }
             Entry(role, pts)
         }
-        return Content(photo, w, h, holds, meta(root), stickers(root))
+        return Content(photo, w, h, holds, meta(root), stickers(root), stickerStyle(root))
     }
 
     /** Champs facultatifs : une valeur absente, inconnue ou mal formée est ignorée, elle ne rend pas le fichier invalide. */
@@ -129,6 +130,11 @@ object BlocFile {
             (root["name"] as? String).orEmpty().trim().take(BlocMeta.MAX_NAME), grade, rules.rules,
             (root["note"] as? String).orEmpty().trim().take(BlocMeta.MAX_NOTE),
         )
+    }
+
+    private fun stickerStyle(root: Map<*, *>): Int {
+        val v = root["stickerStyle"] as? Double ?: return 0
+        return (1 until Sticker.STYLE_COUNT).firstOrNull { it.toDouble() == v } ?: 0
     }
 
     private fun sticker(s: Sticker): String {
